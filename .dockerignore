@@ -1,0 +1,10 @@
+.venv/
+.git/
+out/
+__pycache__/
+*.pyc
+.DS_Store
+.idea/
+.vscode/
+Dockerfile
+.dockerignore

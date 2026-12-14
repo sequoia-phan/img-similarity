@@ -1,0 +1,12 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# generated output (pipeline.py / segment.py write here)
+out/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

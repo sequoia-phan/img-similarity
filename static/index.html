@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image similarity</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#e3e3de; --accent:#2f6fde; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:1100px; margin:0 auto; padding:24px 20px 60px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:28px 0 10px; }
+  .sub { color:var(--mute); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+
+  #drop { border:2px dashed var(--line); border-radius:10px; padding:28px; text-align:center;
+          background:var(--card); cursor:pointer; transition:border-color .15s, background .15s; }
+  #drop.over { border-color:var(--accent); background:#eef3fd; }
+  #drop img { max-height:220px; max-width:100%; display:block; margin:0 auto 10px; border-radius:6px; }
+  #drop .hint { color:var(--mute); }
+
+  .controls { display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin:14px 0 0; }
+  button { font:inherit; padding:8px 16px; border-radius:8px; border:1px solid var(--accent);
+           background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.secondary { background:#fff; color:#b42318; border-color:#f0c4be; }
+  button.secondary:not(:disabled):hover { background:#fdf1ef; }
+  label.th { display:flex; align-items:center; gap:8px; }
+  input[type=range] { width:180px; }
+  #thv { font-variant-numeric:tabular-nums; min-width:3.2em; }
+  #status { color:var(--mute); }
+  #status.err { color:#c0392b; }
+
+  #results { display:none; }
+  .two { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:start; }
+  @media (max-width:800px) { .two { grid-template-columns:1fr; } }
+  #debug { width:100%; border-radius:6px; display:block; }
+  .legend { color:var(--mute); font-size:12px; margin-top:6px; }
+  .sw { display:inline-block; width:10px; height:10px; border:2px solid; margin:0 4px 0 10px; vertical-align:-1px; }
+
+  .group { display:flex; gap:10px; align-items:stretch; padding:12px 0; border-top:1px solid var(--line); }
+  .group:first-child { border-top:0; padding-top:0; }
+  .gl { width:78px; flex:none; font-weight:600; display:flex; flex-direction:column; justify-content:center; }
+  .gl small { font-weight:400; color:var(--mute); }
+  .items { display:flex; gap:8px; flex-wrap:wrap; }
+  .obj { width:104px; text-align:center; font-size:11px; color:var(--mute); }
+  .obj .im { width:104px; height:104px; border-radius:8px; display:flex; align-items:center; justify-content:center;
+             background:#fff; border:2px solid var(--line); }
+  .obj img { max-width:92px; max-height:92px; }
+
+  .mat { overflow:auto; }
+  table { border-collapse:collapse; font-size:11px; font-variant-numeric:tabular-nums; }
+  th, td { padding:3px 5px; text-align:center; }
+  th { color:var(--mute); font-weight:500; white-space:nowrap; }
+  td.c { min-width:38px; border-radius:3px; }
+  td.same { outline:2px solid var(--ink); outline-offset:-2px; }
+  .meta { color:var(--mute); font-size:12px; }
+
+  .qbar { display:flex; gap:8px; margin-top:16px; }
+  #q { flex:1; font:inherit; padding:9px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  #q:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .chips button { background:#fff; color:var(--ink); border:1px solid var(--line); padding:3px 10px; font-size:12px; border-radius:999px; }
+  .chips button:hover { border-color:var(--accent); }
+  .parsed { margin:0 0 10px; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; margin:0 2px; background:#eef3fd; color:#24519f; }
+  .tag.ex { background:#fbecec; color:#9b2c2c; }
+  .obj .score { display:block; font-size:10px; color:var(--mute); }
+  .obj.hit .im { box-shadow:0 0 0 3px #f2a900; }
+  .obj.dim { opacity:.32; }
+  #labels { flex:1; font:inherit; padding:9px 12px; border:1px solid var(--line); border-radius:8px;
+            background:#fff; resize:vertical; min-height:40px; }
+  #labels:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  .section-label { margin:18px 0 0; font-weight:600; }
+  .section-label span { font-weight:400; color:var(--mute); }
+  .gl .glab { margin-top:6px; font-size:12px; color:var(--ink); font-weight:600; }
+  .gl .glab.mixed { color:#b26a00; }
+  .gl .glab.none { color:var(--mute); font-weight:400; }
+  .obj .cls { display:block; font-size:10px; color:var(--ink); font-weight:600; }
+  .obj .num { color:var(--ink); font-weight:700; font-size:12px; }
+  .obj .pos { display:block; font-size:10px; color:var(--mute); }
+  .obj { cursor:default; }
+  .obj:hover .im { box-shadow:0 0 0 3px #1d4ed8; }
+  .where { margin:0 0 10px; font-size:13px; }
+  .where b { font-weight:600; }
+  .where .n { display:inline-block; min-width:22px; padding:0 5px; margin:1px 1px; border-radius:4px;
+              background:#1d4ed8; color:#fff; font-size:12px; font-weight:700; text-align:center; }
+  .group.unc .gl { color:var(--mute); }
+  .detwrap { position:relative; }
+  #overlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .langsw { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; flex:none; }
+  .langsw button { background:#fff; color:var(--mute); border:0; border-radius:0; padding:5px 12px; font-size:12px; font-weight:600; }
+  .langsw button.on { background:var(--accent); color:#fff; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1 data-i18n="title">Image similarity</h1>
+    <div class="langsw" role="group" aria-label="Language">
+      <button type="button" data-lang="en">EN</button><button type="button" data-lang="vi">VI</button>
+    </div>
+  </div>
+  <p class="sub" data-i18n="sub"></p>
+
+  <div id="drop" tabindex="0">
+    <div id="preview"></div>
+    <div class="hint" data-i18n="dropHint"></div>
+    <input id="file" type="file" accept="image/*" hidden>
+  </div>
+
+  <div class="controls">
+    <button id="run" disabled data-i18n="analyze"></button>
+    <button id="remove" class="secondary" disabled data-i18n="remove"></button>
+    <label class="th"><span data-i18n="threshold"></span>
+      <input id="th" type="range" min="0.70" max="0.99" step="0.01" value="0.91">
+      <span id="thv">0.91</span>
+    </label>
+    <span id="status"></span>
+  </div>
+
+  <div class="qbar">
+    <input id="q" type="text" autocomplete="off" data-i18n-ph="qPlaceholder">
+    <button id="qbtn" data-i18n="find"></button>
+  </div>
+  <div class="chips" id="chips"></div>
+
+  <p class="section-label"><b data-i18n="classify"></b> <span data-i18n-html="classifyHelp"></span></p>
+  <div class="qbar">
+    <textarea id="labels" rows="3" data-i18n-ph="labelsPlaceholder"></textarea>
+    <button id="cbtn" data-i18n="classify"></button>
+  </div>
+  <div class="chips" id="lchips"></div>
+
+  <section id="results">
+    <div id="qsec" hidden>
+      <h2><span data-i18n="textMatch"></span> <span class="meta" id="qmeta"></span></h2>
+      <div class="card" id="qres"></div>
+    </div>
+
+    <div id="csec" hidden>
+      <h2><span data-i18n="classes"></span> <span class="meta" id="cmeta"></span></h2>
+      <div class="card" id="cres"></div>
+    </div>
+
+    <h2><span data-i18n="groups"></span> <span class="meta" id="gcount"></span></h2>
+    <div class="card" id="groups"></div>
+
+    <div class="two">
+      <div>
+        <h2 data-i18n="detections"></h2>
+        <div class="card">
+          <div class="detwrap"><img id="debug" alt="detections"><svg id="overlay"></svg></div>
+          <div class="legend"><span class="sw" style="border-color:#00f"></span><span data-i18n="legendTile"></span>
+            <span class="sw" style="border-color:#f00"></span><span data-i18n="legendMain"></span>
+            <span class="sw" style="border-color:#0a0"></span><span data-i18n="legendExtra"></span>
+            <span class="sw" style="border-color:#f2a900"></span><span data-i18n="legendMatch"></span></div>
+        </div>
+      </div>
+      <div>
+        <h2><span data-i18n="matrix"></span> <span class="meta" data-i18n="matrixNote"></span></h2>
+        <div class="card mat" id="matrix"></div>
+      </div>
+    </div>
+    <p class="meta" id="meta"></p>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------- i18n ---
+const I18N = {
+  en: {
+    title: "Image similarity",
+    sub: "Upload a grid image. It's split into tiles, objects are cut out, and CLIP groups similar objects. Then describe what to select in plain words — in English or Vietnamese.",
+    dropHint: "Drop an image here, click to choose, or paste (⌘V)",
+    fileHint: (name, kb) => `${name} · ${kb} KB — click to change`,
+    pasted: "pasted image",
+    analyze: "Analyze", remove: "Remove image", threshold: "Group threshold", find: "Find", classify: "Classify",
+    qPlaceholder: 'Describe what to select, e.g. "green capsules", "the star or the plant", "everything except pills"',
+    classifyHelp: "— sort objects into your own labels (comma-separated or one per line; <code>name: description</code> for a richer label)",
+    labelsPlaceholder: "pill, star, plant, molecule\nnature: plant or flower or tree",
+    textMatch: "Text match", classes: "Classes", groups: "Similarity groups", detections: "Detections",
+    legendTile: "tile", legendMain: "main object", legendExtra: "extra object", legendMatch: "text match",
+    matrix: "Similarity matrix", matrixNote: "(cosine, outlined = same group)",
+    analyzing: "Analyzing…", uploadFirst: "Upload an image first.", chooseImage: "Please choose an image file.",
+    error: "Error: ",
+    matches: (n) => (n === 1 ? "1 match" : `${n} matches`),
+    understood: "Understood as:", or: "or", excluding: "excluding", except: "except",
+    noMatch: "No confident match.",
+    closest: (l) => ` Closest: ${l}. Try rephrasing (e.g. a more visual description).`,
+    unclassified: "unclassified", Unclassified: "Unclassified",
+    disagree: "members disagree: ", agree: "all members agree",
+    classesMeta: (used, total, unc) => `${used} of ${total} labels used · ${unc} unclassified`,
+    noObjects: "no objects", noObjectsFound: "No objects found.",
+    meta: (r, n) => `${r.size[0]}×${r.size[1]} px · grid ${r.grid[0]}×${r.grid[1]} · ${n} objects · segment ${r.timing_ms.segment} ms · embed ${r.timing_ms.embed} ms`,
+    gcount: (g, n) => `${g} groups from ${n} objects`,
+    group: (k) => `Group ${k}`, items: (n) => (n === 1 ? "1 item" : `${n} items`),
+    match: "match", conf: "conf", tileTitle: (t, b) => `tile ${t} · box ${b}`,
+    pos: (r, c) => `row ${r} · col ${c}`, positions: "Positions:",
+    examples: ["pills", "green capsules", "blue pill", "the star or the plant",
+               "pills except the blue one", "everything except pills", "anything green"],
+    labelPresets: [
+      "pill, star, plant, molecule, lightning bolt, screen: screen that says vote",
+      "green pill, blue pill, other: star or plant",
+      "medicine: pill or capsule\nnature: plant or flower or tree\ntech: computer screen or molecule",
+    ],
+  },
+  vi: {
+    title: "Độ tương đồng hình ảnh",
+    sub: "Tải lên một ảnh dạng lưới. Ảnh được chia thành các ô, vật thể được tách ra và CLIP gom các vật thể giống nhau thành nhóm. Sau đó mô tả những gì cần chọn bằng lời — tiếng Việt hoặc tiếng Anh.",
+    dropHint: "Kéo thả ảnh vào đây, bấm để chọn, hoặc dán (⌘V)",
+    fileHint: (name, kb) => `${name} · ${kb} KB — bấm để đổi ảnh`,
+    pasted: "ảnh đã dán",
+    analyze: "Phân tích", remove: "Xóa ảnh", threshold: "Ngưỡng gom nhóm", find: "Tìm", classify: "Phân loại",
+    qPlaceholder: 'Mô tả những gì cần chọn, ví dụ: "viên thuốc xanh lá", "ngôi sao hoặc cây non", "tất cả trừ viên thuốc"',
+    classifyHelp: "— xếp vật thể vào các nhãn của bạn (cách nhau bằng dấu phẩy hoặc mỗi dòng một nhãn; <code>tên: mô tả</code> để mô tả kỹ hơn)",
+    labelsPlaceholder: "viên thuốc, ngôi sao, cây, phân tử\nthiên nhiên: cây hoặc hoa",
+    textMatch: "Kết quả tìm theo mô tả", classes: "Các lớp", groups: "Nhóm tương đồng", detections: "Vùng phát hiện",
+    legendTile: "ô", legendMain: "vật thể chính", legendExtra: "vật thể phụ", legendMatch: "khớp mô tả",
+    matrix: "Ma trận tương đồng", matrixNote: "(cosine, viền đậm = cùng nhóm)",
+    analyzing: "Đang phân tích…", uploadFirst: "Hãy tải ảnh lên trước.", chooseImage: "Vui lòng chọn một tệp ảnh.",
+    error: "Lỗi: ",
+    matches: (n) => `${n} kết quả`,
+    understood: "Hiểu là:", or: "hoặc", excluding: "loại trừ", except: "trừ",
+    noMatch: "Không có kết quả đủ chắc chắn.",
+    closest: (l) => ` Gần nhất: ${l}. Hãy thử diễn đạt lại (ví dụ mô tả hình dáng cụ thể hơn).`,
+    unclassified: "chưa phân loại", Unclassified: "Chưa phân loại",
+    disagree: "các thành viên không thống nhất: ", agree: "tất cả thành viên thống nhất",
+    classesMeta: (used, total, unc) => `dùng ${used}/${total} nhãn · ${unc} chưa phân loại`,
+    noObjects: "không có vật thể", noObjectsFound: "Không tìm thấy vật thể nào.",
+    meta: (r, n) => `${r.size[0]}×${r.size[1]} px · lưới ${r.grid[0]}×${r.grid[1]} · ${n} vật thể · tách ${r.timing_ms.segment} ms · nhúng ${r.timing_ms.embed} ms`,
+    gcount: (g, n) => `${g} nhóm từ ${n} vật thể`,
+    group: (k) => `Nhóm ${k}`, items: (n) => `${n} vật thể`,
+    match: "khớp", conf: "tin cậy", tileTitle: (t, b) => `ô ${t} · khung ${b}`,
+    pos: (r, c) => `hàng ${r} · cột ${c}`, positions: "Vị trí:",
+    examples: ["viên thuốc", "viên thuốc xanh lá", "viên thuốc xanh dương", "ngôi sao hoặc cây non",
+               "viên thuốc trừ viên xanh dương", "tất cả trừ viên thuốc", "mọi thứ màu xanh lá"],
+    labelPresets: [
+      "viên thuốc, ngôi sao, cây, phân tử, tia chớp, màn hình: màn hình có chữ vote",
+      "thuốc xanh lá: viên thuốc xanh lá\nthuốc xanh dương: viên thuốc xanh dương\nkhác: ngôi sao hoặc cây",
+      "y tế: viên thuốc\nthiên nhiên: cây hoặc hoa\ncông nghệ: màn hình máy tính hoặc phân tử",
+    ],
+  },
+};
+let lang = localStorage.getItem("lang") ||
+  ((navigator.language || "").toLowerCase().startsWith("vi") ? "vi" : "en");
+const t = (key, ...args) => {
+  const v = I18N[lang][key] ?? I18N.en[key];
+  return typeof v === "function" ? v(...args) : v;
+};
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = t("title");
+  document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t(el.dataset.i18n)));
+  document.querySelectorAll("[data-i18n-html]").forEach((el) => (el.innerHTML = t(el.dataset.i18nHtml)));
+  document.querySelectorAll("[data-i18n-ph]").forEach((el) => (el.placeholder = t(el.dataset.i18nPh)));
+  document.querySelectorAll(".langsw button").forEach((b) => b.classList.toggle("on", b.dataset.lang === lang));
+  $("chips").innerHTML = t("examples").map((e) => `<button type="button">${esc(e)}</button>`).join("");
+  $("lchips").innerHTML = t("labelPresets").map((e) =>
+    `<button type="button" data-v="${esc(e)}">${esc(e).replace(/\n/g, " · ")}</button>`).join("");
+  if (currentFile) drop.querySelector(".hint").textContent =
+    t("fileHint", currentFile.name || t("pasted"), (currentFile.size / 1024).toFixed(0));
+  if (result) render();
+}
+document.querySelector(".langsw").addEventListener("click", (e) => {
+  const l = e.target.dataset && e.target.dataset.lang;
+  if (!l || l === lang) return;
+  lang = l; localStorage.setItem("lang", lang);
+  applyLang();
+});
+
+// --------------------------------------------------------------- state ---
+const drop = $("drop"), fileIn = $("file"), runBtn = $("run"), th = $("th"), statusEl = $("status");
+const qIn = $("q"), lIn = $("labels");
+let currentFile = null, result = null, previewUrl = null;
+// bumped whenever the image changes or is removed; replies for an older image are ignored
+let gen = 0;
+const removeBtn = $("remove");
+let queryResult = null, queryMs = null, qTimer = null;
+let classResult = null, classMs = null, cTimer = null;
+
+const PALETTE = ["#2f6fde", "#e07b39", "#2a9d6f", "#b8489a", "#c9a227", "#5b5fc7",
+                 "#d04a4a", "#3c9bb0", "#7a8f2e", "#8c5a3c"];
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function setStatus(msg, err = false) { statusEl.textContent = msg; statusEl.className = err ? "err" : ""; }
+
+// --------------------------------------------------------------- input ---
+function setFile(f) {
+  if (!f || !f.type.startsWith("image/")) { setStatus(t("chooseImage"), true); return; }
+  forgetOnServer();
+  gen++;
+  currentFile = f;
+  result = null; queryResult = null; classResult = null;
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(f);
+  $("preview").innerHTML = `<img src="${previewUrl}" alt="preview">`;
+  drop.querySelector(".hint").textContent = t("fileHint", f.name || t("pasted"), (f.size / 1024).toFixed(0));
+  runBtn.disabled = false;
+  removeBtn.disabled = false;
+  setStatus("");
+  analyze();
+}
+
+// Back to the empty start state; the query text and labels are kept for the next image.
+function removeImage() {
+  forgetOnServer();
+  gen++;
+  clearTimeout(qTimer); clearTimeout(cTimer);
+  currentFile = null; result = null; queryResult = null; classResult = null;
+  queryMs = null; classMs = null;
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = null;
+  fileIn.value = "";
+  $("preview").innerHTML = "";
+  drop.querySelector(".hint").textContent = t("dropHint");
+  $("results").style.display = "none";
+  $("qsec").hidden = true; $("csec").hidden = true;
+  $("overlay").innerHTML = ""; $("debug").removeAttribute("src");
+  runBtn.disabled = true;
+  removeBtn.disabled = true;
+  setStatus("");
+}
+
+function forgetOnServer() {   // free the server's cached features for this image (best effort)
+  if (result && result.image_id)
+    fetch(`/api/image/${encodeURIComponent(result.image_id)}`, { method: "DELETE" }).catch(() => {});
+}
+removeBtn.addEventListener("click", removeImage);
+
+drop.addEventListener("click", () => fileIn.click());
+drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") fileIn.click(); });
+fileIn.addEventListener("change", () => {
+  const f = fileIn.files[0];
+  fileIn.value = "";   // so choosing the same file again still fires "change"
+  if (f) setFile(f);
+});
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); setFile(e.dataTransfer.files[0]); });
+document.addEventListener("paste", (e) => {
+  const item = [...e.clipboardData.items].find((i) => i.type.startsWith("image/"));
+  if (item) setFile(item.getAsFile());
+});
+runBtn.addEventListener("click", analyze);
+
+// Threshold changes regroup instantly from the returned similarity matrix (no re-upload).
+th.addEventListener("input", () => {
+  $("thv").textContent = (+th.value).toFixed(2);
+  if (result) render();
+});
+
+$("chips").addEventListener("click", (e) => {
+  if (e.target.tagName !== "BUTTON") return;
+  qIn.value = e.target.textContent;
+  runQuery();
+});
+qIn.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(qTimer); runQuery(); } });
+qIn.addEventListener("input", () => {           // live matching while typing
+  clearTimeout(qTimer);
+  qTimer = setTimeout(() => { if (result) runQuery(); }, 300);
+});
+$("qbtn").addEventListener("click", runQuery);
+
+$("lchips").addEventListener("click", (e) => {
+  if (e.target.tagName !== "BUTTON") return;
+  lIn.value = e.target.dataset.v;
+  runClassify();
+});
+lIn.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { clearTimeout(cTimer); runClassify(); }
+});
+lIn.addEventListener("input", () => {
+  clearTimeout(cTimer);
+  cTimer = setTimeout(() => { if (result) runClassify(); }, 400);
+});
+$("cbtn").addEventListener("click", runClassify);
+
+// ---------------------------------------------------------------- api ---
+async function postJSON(url, payload) {
+  const res = await fetch(url, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+  return [res, await res.json()];
+}
+
+async function analyze() {
+  if (!currentFile) return;
+  const my = gen;
+  runBtn.disabled = true;
+  setStatus(t("analyzing"));
+  const body = new FormData();
+  body.append("file", currentFile);
+  body.append("threshold", th.value);
+  body.append("lang", lang);
+  if (qIn.value.trim()) body.append("query", qIn.value.trim());
+  const t0 = performance.now();
+  try {
+    const res = await fetch("/api/analyze", { method: "POST", body });
+    const data = await res.json();
+    if (my !== gen) return;                          // image was removed or replaced meanwhile
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    result = data;
+    queryResult = data.query_result || null;
+    queryMs = queryResult ? Math.round(performance.now() - t0) : null;
+    classResult = null;
+    render();
+    if (lIn.value.trim()) runClassify();
+    setStatus("");
+  } catch (err) {
+    if (my === gen) setStatus(t("error") + err.message, true);
+  } finally {
+    runBtn.disabled = !currentFile;
+  }
+}
+
+async function runQuery() {
+  const text = qIn.value.trim();
+  if (!text) { queryResult = null; if (result) render(); return; }
+  if (!result) { if (currentFile) analyze(); else setStatus(t("uploadFirst"), true); return; }
+  const t0 = performance.now(), my = gen;
+  try {
+    const [res, data] = await postJSON("/api/query", { image_id: result.image_id, text, lang });
+    if (my !== gen) return;
+    if (res.status === 404) { analyze(); return; }   // server cache expired: re-analyze
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (qIn.value.trim() !== text) return;           // stale response while typing
+    queryResult = data; queryMs = Math.round(performance.now() - t0);
+    render(); setStatus("");
+  } catch (err) {
+    setStatus(t("error") + err.message, true);
+  }
+}
+
+async function runClassify() {
+  const labels = lIn.value.trim();
+  if (!labels) { classResult = null; if (result) render(); return; }
+  if (!result) { if (currentFile) analyze(); else setStatus(t("uploadFirst"), true); return; }
+  const t0 = performance.now(), my = gen;
+  try {
+    const [res, data] = await postJSON("/api/classify", { image_id: result.image_id, labels, lang });
+    if (my !== gen) return;
+    if (res.status === 404) { analyze(); return; }
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (lIn.value.trim() !== labels) return;         // stale response while typing
+    classResult = data; classMs = Math.round(performance.now() - t0);
+    render(); setStatus("");
+  } catch (err) {
+    setStatus(t("error") + err.message, true);
+  }
+}
+
+// ------------------------------------------------------------- render ---
+const short = (name) => name.replace("obj_", "");
+// position numbers drawn on the detection image: tile 1..N in reading order, "5b" = 2nd object in tile 5
+const objByName = (name) => result.objects.find((o) => o.name === name);
+const numOf = (name) => (objByName(name) || {}).number || short(name);
+const numBadges = (names) => names.map((n) => `<span class="n" title="${esc(posOf(n))}">${esc(numOf(n))}</span>`).join("");
+const posOf = (name) => { const o = objByName(name); return o ? t("pos", o.tile[0] + 1, o.tile[1] + 1) : ""; };
+
+function renderQuery(byName, thumb) {
+  $("qsec").hidden = !queryResult;
+  if (!queryResult) return;
+  const q = queryResult;
+  $("qmeta").textContent = `· ${t("matches", q.matches.length)}` + (queryMs != null ? ` · ${queryMs} ms` : "");
+  const tags = q.parsed.include.map((x) => `<span class="tag">${esc(x)}</span>`).join(` ${t("or")} `) +
+    (q.parsed.exclude.length ? ` &nbsp;${t("excluding")} ` +
+      q.parsed.exclude.map((x) => `<span class="tag ex">${esc(x)}</span>`).join(` ${t("or")} `) : "");
+  let body = `<p class="parsed meta">${t("understood")} ${tags}</p>`;
+  if (q.matches.length) body += `<p class="where"><b>${t("positions")}</b> ${numBadges(q.matches)}</p>`;
+  if (q.matches.length) {
+    body += `<div class="items">${q.matches.map((n) => thumb(byName[n], "#f2a900")).join("")}</div>`;
+  } else {
+    body += `<p>${t("noMatch")}${q.closest.length ? esc(t("closest", q.closest.map((n) => "#" + numOf(n)).join(", "))) : ""}</p>`;
+  }
+  $("qres").innerHTML = body;
+}
+
+// Majority label of a similarity group (ties prefer a real label over "unclassified").
+function groupLabelHtml(g) {
+  if (!classResult) return "";
+  const votes = new Map();
+  for (const i of g) {
+    const l = classResult.assign[result.objects[i].name] ?? null;
+    votes.set(l, (votes.get(l) || 0) + 1);
+  }
+  let best = null, bestN = -1;
+  for (const [l, n] of votes) if (n > bestN || (n === bestN && best === null)) { best = l; bestN = n; }
+  if (best === null) return `<span class="glab none">${t("unclassified")}</span>`;
+  const mixed = votes.size > 1;
+  const title = mixed ? t("disagree") + [...votes].map(([l, n]) => `${l ?? t("unclassified")}×${n}`).join(", ") : t("agree");
+  return `<span class="glab ${mixed ? "mixed" : ""}" title="${esc(title)}">→ ${esc(best)}${mixed ? ` · ${Math.round((100 * bestN) / g.length)}%` : ""}</span>`;
+}
+
+function renderClasses(byName, thumb) {
+  $("csec").hidden = !classResult;
+  if (!classResult) return;
+  const c = classResult;
+  const used = c.labels.filter((l) => c.classes[l].length).length;
+  $("cmeta").textContent = `· ${t("classesMeta", used, c.labels.length, c.unclassified.length)}` +
+    (classMs != null ? ` · ${classMs} ms` : "");
+  const row = (title, sub, names, col, cls = "") => `
+    <div class="group ${cls}">
+      <div class="gl" style="color:${col}">${esc(title)}<small>${sub}</small></div>
+      <div class="items">${names.length ? names.map((n) => thumb(byName[n], "cls:" + col)).join("")
+        : `<span class="meta" style="align-self:center">${t("noObjects")}</span>`}</div>
+    </div>`;
+  const summary = c.labels.filter((l) => c.classes[l].length)
+    .map((l) => `<b>${esc(l)}</b> ${numBadges(c.classes[l])}`)
+    .concat(c.unclassified.length ? [`<b>${t("unclassified")}</b> ${numBadges(c.unclassified)}`] : []);
+  $("cres").innerHTML = `<p class="where">${t("positions")} ${summary.join(" &nbsp;·&nbsp; ")}</p>` + c.labels.map((l, j) => {
+    const p = c.parsed[l];
+    const how = p.include.join(` ${t("or")} `) + (p.exclude.length ? ` ${t("except")} ` + p.exclude.join(` ${t("or")} `) : "");
+    const sub = how.toLowerCase() === l.toLowerCase() ? `${c.classes[l].length}` : `${c.classes[l].length} · ${esc(how)}`;
+    return row(l, sub, c.classes[l], PALETTE[j % PALETTE.length]);
+  }).join("") + (c.unclassified.length ? row(t("Unclassified"), `${c.unclassified.length}`, c.unclassified, "#8a8a85", "unc") : "");
+}
+
+// hovering any thumbnail outlines that object on the detection image
+document.addEventListener("mouseover", (e) => {
+  const el = e.target.closest && e.target.closest(".obj[data-name]");
+  const old = document.querySelector("#overlay .hover");
+  if (old) old.remove();
+  if (!el || !result) return;
+  const o = objByName(el.dataset.name);
+  if (!o) return;
+  const sw = Math.max(4, result.size[0] / 130);
+  $("overlay").insertAdjacentHTML("beforeend",
+    `<rect class="hover" x="${o.box[0] - sw}" y="${o.box[1] - sw}" width="${o.box[2] + 2 * sw}" height="${o.box[3] + 2 * sw}"
+           fill="rgba(29,78,216,.15)" stroke="#1d4ed8" stroke-width="${sw}" rx="${sw}"/>`);
+});
+
+function renderOverlay(hits) {
+  const r = result, svg = $("overlay");
+  svg.setAttribute("viewBox", `0 0 ${r.size[0]} ${r.size[1]}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  const sw = Math.max(3, r.size[0] / 170);
+  svg.innerHTML = r.objects.filter((o) => hits.has(o.name)).map((o) =>
+    `<rect x="${o.box[0]}" y="${o.box[1]}" width="${o.box[2]}" height="${o.box[3]}"
+           fill="rgba(242,169,0,.12)" stroke="#f2a900" stroke-width="${sw}" rx="${sw * 2}"/>`).join("");
+}
+
+// Same algorithm as similarity.average_linkage, so the slider matches the server.
+function averageLinkage(sim, threshold) {
+  let clusters = sim.map((_, i) => [i]);
+  while (clusters.length > 1) {
+    let best = -1, pair = null;
+    for (let a = 0; a < clusters.length; a++)
+      for (let b = a + 1; b < clusters.length; b++) {
+        let s = 0;
+        for (const i of clusters[a]) for (const j of clusters[b]) s += sim[i][j];
+        s /= clusters[a].length * clusters[b].length;
+        if (s > best) { best = s; pair = [a, b]; }
+      }
+    if (best < threshold) break;
+    const [a, b] = pair;
+    clusters[a] = clusters[a].concat(clusters.splice(b, 1)[0]);
+  }
+  return clusters.map((c, i) => [c, i]).sort((x, y) => y[0].length - x[0].length || x[1] - y[1]).map((x) => x[0]);
+}
+
+function render() {
+  const r = result, objs = r.objects;
+  $("results").style.display = "block";
+  $("debug").src = r.debug;
+  $("meta").textContent = t("meta", r, objs.length);
+
+  if (!objs.length) {
+    $("qsec").hidden = true; $("csec").hidden = true; $("overlay").innerHTML = "";
+    $("groups").innerHTML = `<p class='meta'>${t("noObjectsFound")}</p>`;
+    $("matrix").innerHTML = ""; $("gcount").textContent = "";
+    return;
+  }
+
+  const byName = Object.fromEntries(objs.map((o, i) => [o.name, i]));
+  const hits = new Set(queryResult ? queryResult.matches : []);
+  // extra: border colour; "cls:<colour>" marks a thumbnail inside the Classes panel
+  const thumb = (i, extra = "") => {
+    const o = objs[i], inCls = extra.startsWith("cls:");
+    return `
+        <div class="obj ${queryResult && !inCls ? (hits.has(o.name) ? "hit" : "dim") : ""}" data-name="${o.name}"
+             title="${esc(t("tileTitle", o.tile.join(","), o.box.join(", ")))}">
+          <div class="im" style="border-color:${inCls ? extra.slice(4) : extra || "var(--line)"}"><img src="${o.image}" alt="${o.name}"></div>
+          <span class="num">#${esc(o.number)}</span><span class="pos">${t("pos", o.tile[0] + 1, o.tile[1] + 1)}</span>
+          ${queryResult ? `<span class="score">${t("match")} ${(queryResult.scores[o.name] ?? 0).toFixed(2)}</span>` : ""}
+          ${classResult && !inCls ? `<span class="cls">${esc(classResult.assign[o.name] ?? "—")}</span>` : ""}
+          ${inCls && classResult.assign[o.name] ? `<span class="score">${t("conf")} ${(classResult.confidence[o.name] ?? 0).toFixed(2)}</span>` : ""}
+        </div>`;
+  };
+  renderQuery(byName, thumb);
+  renderClasses(byName, thumb);
+  renderOverlay(hits);
+
+  const groups = averageLinkage(r.similarity, +th.value);
+  const groupOf = {};
+  groups.forEach((g, k) => g.forEach((i) => (groupOf[i] = k)));
+  const color = (k) => PALETTE[k % PALETTE.length];
+  $("gcount").textContent = `· ${t("gcount", groups.length, objs.length)}`;
+
+  $("groups").innerHTML = groups.map((g, k) => `
+    <div class="group">
+      <div class="gl" style="color:${color(k)}">${t("group", k)}<small>${t("items", g.length)}</small>${groupLabelHtml(g)}</div>
+      <div class="items">${g.map((i) => thumb(i, color(k))).join("")}</div>
+    </div>`).join("");
+
+  // Matrix ordered by group so blocks of similar objects sit together.
+  const order = groups.flat();
+  const cell = (v) => {
+    const tt = Math.max(0, Math.min(1, (v - 0.6) / 0.4));          // 0.6 → white, 1.0 → full
+    return `rgba(47,111,222,${(tt * 0.85).toFixed(2)})`;
+  };
+  let html = "<table><tr><th></th>" +
+    order.map((i) => `<th style="color:${color(groupOf[i])}">#${objs[i].number}</th>`).join("") + "</tr>";
+  for (const i of order) {
+    html += `<tr><th style="color:${color(groupOf[i])}">#${objs[i].number}</th>`;
+    for (const j of order) {
+      const v = r.similarity[i][j];
+      const same = groupOf[i] === groupOf[j] && i !== j ? " same" : "";
+      html += `<td class="c${same}" style="background:${cell(v)};color:${v > 0.9 ? "#fff" : "inherit"}">${v.toFixed(2)}</td>`;
+    }
+    html += "</tr>";
+  }
+  $("matrix").innerHTML = html + "</table>";
+}
+
+applyLang();
+</script>
+</body>
+</html>

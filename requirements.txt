@@ -1,0 +1,27 @@
+# img-similarity — Python dependencies (tested with Python 3.15).
+# Install:  python -m pip install -r requirements.txt
+# Versions are the ones this project was tested with.
+
+# image processing: tile detection, object cut-outs (segment.py, pipeline.py)
+opencv-python==5.1.0.95
+numpy==2.5.5
+pillow==13.0.0
+
+# models: CLIP embeddings (similarity.py, query.py) and vi->en translation (lang_vi.py)
+torch==2.15.0
+transformers==5.27.1
+sentencepiece==0.2.3          # tokenizer for Helsinki-NLP/opus-mt-vi-en
+
+# web app (app.py)
+starlette==1.10.0
+uvicorn==0.56.0
+python-multipart==0.0.34      # needed by Starlette to parse image uploads
+
+# Models are downloaded on first use into the Hugging Face cache:
+#   openai/clip-vit-large-patch14  (~1.7 GB, default; runs on the Apple GPU (mps) / CUDA if present)
+#   openai/clip-vit-base-patch32   (~600 MB, optional faster model: IMGSIM_MODEL=openai/clip-vit-base-patch32)
+#   Helsinki-NLP/opus-mt-vi-en     (~300 MB, Vietnamese queries; optional, glossary-only without it)
+# app.py sets HF_HUB_OFFLINE=1, so download them once first, for example:
+#   python -c "from transformers import CLIPModel, CLIPProcessor as P, MarianMTModel as M, MarianTokenizer as T; \
+#     CLIPModel.from_pretrained('openai/clip-vit-large-patch14'); P.from_pretrained('openai/clip-vit-large-patch14'); \
+#     M.from_pretrained('Helsinki-NLP/opus-mt-vi-en'); T.from_pretrained('Helsinki-NLP/opus-mt-vi-en')"
