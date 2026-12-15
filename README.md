@@ -23,6 +23,38 @@ translation model for Vietnamese. No data leaves the machine once the models are
 4. **Classify**: sorts the objects into labels you define, for example
    `pill, star, nature: plant or tree`. Objects that match no label are listed as unclassified.
 
+## Run with Docker
+
+The image contains the app and all models, so it runs offline on any machine with Docker
+(Linux, macOS or Windows; amd64 or arm64). No Python setup is needed.
+
+```bash
+docker build -t img-similarity .                 # takes a few minutes, downloads about 2 GB
+docker run --rm -p 8000:8000 img-similarity      # then open http://localhost:8000
+```
+
+- **Memory:** give Docker at least 4 GB. The default model alone takes about 1.7 GB.
+  On Docker Desktop, change this under Settings → Resources.
+- **Speed:** inside the container the model runs on the CPU. Docker can't use the Apple GPU,
+  so analysing an image takes several seconds. Text requests stay fast.
+- **Faster, smaller variant:** this uses CLIP ViT-B/32, which is less accurate
+  (see [Settings](#settings)):
+
+  ```bash
+  docker build --build-arg CLIP_MODEL=openai/clip-vit-base-patch32 -t img-similarity:fast .
+  ```
+- **Other port:** `docker run --rm -p 9000:8000 img-similarity` serves on port 9000.
+- **Tests inside the container:** `docker run --rm img-similarity python eval_queries.py`
+- **Another machine:** share the image without a registry:
+
+  ```bash
+  docker save img-similarity | gzip > img-similarity.tar.gz    # copy this file over
+  docker load < img-similarity.tar.gz                           # on the other machine
+  ```
+
+  An image built on a Mac with Apple Silicon is arm64. For a typical amd64 server, build with
+  `docker buildx build --platform linux/amd64 -t img-similarity --load .`
+
 ## Requirements
 
 - Python 3.15 (tested with 3.15.2; recent 3.x versions should also work)
@@ -130,6 +162,7 @@ curl -F file=@sample1.png -F "query=green capsules" http://127.0.0.1:8000/api/an
 | `IMGSIM_MODEL` | `openai/clip-vit-large-patch14` | CLIP model. `openai/clip-vit-base-patch32` is about 6× faster but less accurate (download it first). |
 | `IMGSIM_DEVICE` | auto (`mps`, `cuda`, else `cpu`) | Where the model runs |
 | `PORT` | `8000` | Web server port |
+| `HOST` | `127.0.0.1` (`0.0.0.0` in Docker) | Address the server listens on |
 | `HF_HUB_OFFLINE` | `1` (set by `app.py`) | Set to `0` to let the app download missing models |
 
 With the default model, analysing an image takes about 2.5 s on an Apple GPU. After that, each
@@ -154,6 +187,7 @@ Currently 71 of 79 cases pass. The failures are recorded limits of the CLIP mode
 | File | Role |
 |---|---|
 | `app.py` | Web server (Starlette + uvicorn) and HTTP API |
+| `Dockerfile` | Container image with the app and models |
 | `static/index.html` | The web page (HTML, CSS and JS, English and Vietnamese) |
 | `pipeline.py` | Cut → embed → group, used by the app and the CLI |
 | `segment.py` | Grid detection and object cut-outs (OpenCV) |
