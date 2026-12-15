@@ -1,10 +1,19 @@
-# img-similarity: web app with the models baked in. It runs offline on any machine with Docker.
+# img-similarity: web app and HTTP API with the models baked in. It runs offline on any machine with Docker.
 #
 # One image for both cases: it uses an NVIDIA GPU when the container gets one, else the CPU.
 #   docker build -t img-similarity .
 #   docker run --rm --gpus all -p 8000:8000 img-similarity    # NVIDIA GPU (needs NVIDIA Container Toolkit)
 #   docker run --rm -p 8000:8000 img-similarity               # no GPU: falls back to the CPU
 # The startup log says which one is used: "ready: ... on cuda (NVIDIA ...), float16" or "on cpu".
+#
+# Find objects (image + text in, positions out); full API reference at http://localhost:8000/docs:
+#   curl -F file=@sample7.png -F "query=pill" http://localhost:8000/api/find
+#
+# Settings at run time (docker run -e NAME=value):
+#   IMGSIM_CORS_ORIGINS  websites whose JavaScript may call the API, e.g. https://app.example.com
+#                        (comma-separated, or *). Not needed for server-side callers.
+#   IMGSIM_DEVICE        force cuda or cpu (default: cuda when available, else cpu)
+#   IMGSIM_DTYPE         float16, bfloat16 or float32 (default: float16 on GPU, float32 on CPU)
 #
 # Apple GPUs cannot be used from Docker (macOS does not pass the GPU into Docker's Linux VM):
 # on a Mac, run natively with ./run-mac.sh instead.
@@ -48,12 +57,14 @@ CLIPModel.from_pretrained('${CLIP_MODEL}'); CLIPProcessor.from_pretrained('${CLI
 MarianMTModel.from_pretrained('${MT_MODEL}'); MarianTokenizer.from_pretrained('${MT_MODEL}')" \
  && rm -rf /models/xet /root/.cache
 
-# Application code (see .dockerignore for what is left out)
-COPY *.py ./
-COPY static/ static/
-COPY sample*.png ./
-
 RUN useradd --create-home --uid 10001 app
+
+# Application code, last: after a code change only these small layers are rebuilt, not PyTorch
+# or the models. The sample images are for eval_queries.py (see .dockerignore for what is left out).
+COPY sample*.png ./
+COPY static/ static/
+COPY *.py ./
+
 USER app
 
 # IMGSIM_DEVICE is left unset: the app picks cuda when a GPU is visible, else cpu.
@@ -66,7 +77,8 @@ ENV HOST=0.0.0.0 \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
-    CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/', timeout=4)"
+# /api/health answers only once the models are loaded. "unhealthy" = not ready or stuck.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
+    CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/api/health', timeout=8)"
 
 CMD ["python", "app.py"]

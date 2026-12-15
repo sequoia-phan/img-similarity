@@ -8,7 +8,7 @@ objects from text requests in English or Vietnamese.
 
 - [Overview](#overview)
 - [Typical flow](#typical-flow)
-- [Endpoints](#endpoints): [health](#get-apihealth) · [analyze](#post-apianalyze) ·
+- [Endpoints](#endpoints): [health](#get-apihealth) · [find](#post-apifind) · [analyze](#post-apianalyze) ·
   [query](#post-apiquery) · [classify](#post-apiclassify) · [delete](#delete-apiimageimage_id)
 - [Objects, numbers and positions](#objects-numbers-and-positions)
 - [Text requests](#text-requests)
@@ -21,7 +21,7 @@ objects from text requests in English or Vietnamese.
 | | |
 |---|---|
 | Base URL | `http://127.0.0.1:8000` locally. A Docker container serves `http://<host>:8000`. |
-| Format | JSON responses. `analyze` takes `multipart/form-data`; the other POSTs take JSON. |
+| Format | JSON responses. `find` and `analyze` take `multipart/form-data`; the other POSTs take JSON. |
 | Authentication | None. Don't expose the port to the internet without a gateway in front (see [Integration notes](#integration-notes)). |
 | Languages | Requests and labels in English or Vietnamese, with or without accents. |
 | State | The server keeps the last **16** analysed images **in memory**, keyed by `image_id`. They are lost on restart. |
@@ -29,12 +29,16 @@ objects from text requests in English or Vietnamese.
 | Method | Path | Purpose | Typical time |
 |---|---|---|---|
 | `GET` | `/api/health` | Readiness, model, device | instant |
+| `POST` | `/api/find` | Image + text request in, positions of the matching objects out | as `analyze`; ~20 ms when the same image is sent again |
 | `POST` | `/api/analyze` | Upload an image: cut, embed, group (optionally run one request) | 2.5 s on a GPU; 5–60 s on a CPU |
 | `POST` | `/api/query` | Select objects by a text request | ~15 ms |
 | `POST` | `/api/classify` | Sort all objects into labels | ~15 ms per label |
 | `DELETE` | `/api/image/{image_id}` | Forget an analysed image | instant |
 
 ## Typical flow
+
+**Only need positions for one request?** Call [`POST /api/find`](#post-apifind) with the image and
+the text. The steps below are for when you also need groups, labels or all objects.
 
 1. `POST /api/analyze` with the image, once per image. Keep the returned `image_id`.
 2. `POST /api/query` or `POST /api/classify` with that `image_id`, as often as needed. These only
@@ -116,6 +120,79 @@ const health = await (await fetch(`${BASE}/api/health`)).json();
 | `dtype` | Model precision: `float16` on GPUs, `float32` on the CPU |
 | `vietnamese_translation` | `false` if the translation model is missing. Vietnamese then uses the built-in glossary only. |
 | `limits` | Longer queries and labels are cut to these lengths. Larger uploads get `413`. |
+
+### `POST /api/find`
+
+Upload an image and a text request together; get back where the matching objects are. This is `analyze` and `query` in one call, with only the positions in the response.
+
+**Request:** `multipart/form-data`
+
+| Field | Required | Default | Description |
+|---|---|---|---|
+| `file` | yes |  | The image: PNG, JPEG, WebP, BMP… up to 20 MB |
+| `query` | yes |  | What to find, in English or Vietnamese. Max 300 characters. |
+| `lang` | no | `auto` | `auto`, `en` or `vi` |
+
+```bash
+curl -s http://127.0.0.1:8000/api/find \
+  -F file=@sample7.png \
+  -F "query=tất cả viên thuốc"
+```
+
+```js
+const form = new FormData();
+form.append("file", file, file.name ?? "image.png");
+form.append("query", "tất cả viên thuốc");
+
+const res = await fetch("http://127.0.0.1:8000/api/find", { method: "POST", body: form });
+if (!res.ok) throw new Error((await res.json()).error);
+const found = await res.json();
+for (const o of found.objects) {
+  const [x, y, width, height] = o.box;      // pixels in the uploaded image
+  console.log(`#${o.number} (${o.position})`, { x, y, width, height }, "center", o.center);
+}
+```
+
+**Response `200`** (real output):
+
+```json
+{
+  "image_id": "ce9b9f37a3b59d3a",
+  "query": "tất cả viên thuốc",
+  "parsed": {"include": ["pill ← tất cả viên thuốc"], "exclude": [], "lang": "vi"},
+  "size": [702, 704],
+  "grid": [3, 3],
+  "count": 1,
+  "objects": [
+    {
+      "name": "obj_0_2_0",
+      "number": "3",
+      "position": "row 1, col 3",
+      "tile": [0, 2],
+      "box": [503, 53, 145, 141],
+      "center": [575, 123],
+      "tile_box": [472, 0, 230, 234]
+    }
+  ],
+  "closest": []
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `objects[]` | **The answer:** one entry per matching object, in reading order |
+| `objects[].box` | Bounding box `[x, y, width, height]` in the uploaded image's pixels, from the top-left corner |
+| `objects[].center` | Middle of `box`, `[x, y]`: the point to click or mark |
+| `objects[].tile_box` | Box of the whole grid tile the object is in, same format as `box` |
+| `objects[].number` | Position number: `"3"` = tile 3, `"5b"` = a second object in tile 5 |
+| `objects[].position` | The tile as text, 1-based. `tile` is the same as `[row, col]`, 0-based. |
+| `count` | Number of entries in `objects`. `0` is a normal `200` answer: nothing fits the request. |
+| `closest` | Only when nothing matched: up to 3 likely candidates in the same format, for a "did you mean" hint. They are **not** matches. |
+| `size / grid` | Image `[width, height]` in pixels / tiles found as `[rows, columns]` |
+| `parsed` | How the request was understood |
+| `image_id` | Works in `query`, `classify` and `DELETE` |
+
+The first request for an image takes as long as `analyze`. Sending the same file again with another `query` takes about 20 ms, as long as the image is among the last 16 the server has seen. There is no `image_id` to keep and no 404 to handle.
 
 ### `POST /api/analyze`
 
@@ -378,11 +455,11 @@ Errors return a JSON body `{"error": "<message>"}` with a 4xx status:
 
 | Status | `error` | When | What to do |
 |---|---|---|---|
-| `400` | `no file uploaded` | `analyze` without a `file` field | Send the image as `file` |
+| `400` | `no file uploaded` | `find` or `analyze` without a `file` field | Send the image as `file` |
 | `400` | `could not decode image` | The file isn't a readable image | Check the file |
 | `400` | `threshold must be a number` | Bad `threshold` | Send e.g. `0.91` |
 | `400` | `expected a JSON object` | Body isn't a JSON object | Send `{"image_id": …, …}` with `Content-Type: application/json` |
-| `400` | `empty query` / `no labels given` | Missing `text` / `labels` | Send some text |
+| `400` | `empty query` / `no labels given` | Missing `text` (`query` in `find`) / `labels` | Send some text |
 | `404` | `unknown or expired image_id; analyze the image again` | The server no longer has the image | Call `/api/analyze` again with the same file |
 | `405` | (plain text) `Method Not Allowed` | Wrong HTTP method | Check the table above |
 | `413` | `file too large (max 20 MB)` | Upload over 20 MB | Resize or compress the image |

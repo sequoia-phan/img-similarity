@@ -42,6 +42,18 @@ export class ImgSimClient {
   }
 
   /**
+   * POST /api/find: image + text request in, positions of the matching objects out.
+   * Returns { count, objects: [{ number, position, box: [x, y, w, h], center: [x, y], ... }], ... }
+   */
+  find(image, query, { filename = "image.png", lang = "auto" } = {}) {
+    const form = new FormData();
+    form.append("file", image, image.name ?? filename);
+    form.append("query", query);
+    form.append("lang", lang);
+    return this.#request("POST", "/api/find", form);
+  }
+
+  /**
    * POST /api/analyze: cut the image into objects, embed and group them.
    * image: a File / Blob (e.g. from <input type="file">, or fs.openAsBlob in Node).
    * options.images=false skips the base64 PNGs (much smaller response).
@@ -99,6 +111,9 @@ if (isMain) {
   console.log(`server: ${health.model} on ${health.device} (${health.dtype})`);
 
   const blob = await openAsBlob(file, { type: "image/png" });
+  const found = await api.find(blob, text, { filename: file });
+  console.log(`find "${text}":`, found.objects.map((o) => ({ number: o.number, box: o.box, center: o.center })));
+
   const analysed = await api.analyze(blob, { filename: file, query: text, images: false });
   console.log(`grid ${analysed.grid.join("x")}, ${analysed.objects.length} objects, ` +
               `${analysed.timing_ms.segment + analysed.timing_ms.embed} ms`);

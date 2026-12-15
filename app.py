@@ -5,6 +5,8 @@ Full API reference: docs/API.md, or /docs on the running server (static/api.html
   GET  /             upload page (static/index.html)
   GET  /docs         API reference page (static/api.html)
   GET  /api/health   readiness, model, device
+  POST /api/find     multipart: file=<image>, query=<text>, lang=<optional>
+                     -> positions of the objects that match (analyze + query in one call)
   POST /api/analyze  multipart: file=<image>, threshold=<float, optional>, query=<text, optional>,
                      images=<true|false, optional: include base64 PNGs, default true>
                      -> pipeline JSON + image_id (+ query_result when query is given)
@@ -73,11 +75,30 @@ def lang_of(value) -> str:
     return value if value in ("auto", "en", "vi") else "auto"
 
 
-def run_query(image_id: str, text: str, lang: str = "auto") -> dict:
-    f = features[image_id]
+def match_features(f: dict, text: str, lang: str = "auto") -> dict:
     r = state["matcher"].match(text, f["embeddings"], f["profiles"], f["names"], lang=lang)
     r["match_numbers"] = [f["numbers"][n] for n in r["matches"]]
     return r
+
+
+def run_query(image_id: str, text: str, lang: str = "auto") -> dict:
+    return match_features(features[image_id], text, lang)
+
+
+def with_layout(feats: dict, result: dict) -> dict:
+    """Keep where everything is next to the embeddings, so /api/find can answer from the cache."""
+    tile_boxes = {(t["row"], t["col"]): t["box"] for t in result["tiles"]}
+    feats["layout"] = {
+        "size": result["size"],
+        "grid": result["grid"],
+        "objects": [{
+            "name": o["name"], "number": o["number"], "position": o["position"], "tile": o["tile"],
+            "box": o["box"],
+            "center": [o["box"][0] + o["box"][2] // 2, o["box"][1] + o["box"][3] // 2],
+            "tile_box": tile_boxes[tuple(o["tile"])],
+        } for o in result["objects"]],
+    }
+    return feats
 
 
 def run_classify(image_id: str, labels: str, lang: str = "auto") -> dict:
@@ -128,14 +149,61 @@ def is_false(value) -> bool:
     return str(value).strip().lower() in ("0", "false", "no", "off")
 
 
-async def analyze(request: Request):
-    form = await request.form()
+async def read_upload(form) -> tuple[bytes | None, JSONResponse | None]:
     upload = form.get("file")
     if upload is None or isinstance(upload, str):
-        return JSONResponse({"error": "no file uploaded"}, status_code=400)
+        return None, JSONResponse({"error": "no file uploaded"}, status_code=400)
     data = await upload.read()
     if len(data) > MAX_BYTES:
-        return JSONResponse({"error": "file too large (max 20 MB)"}, status_code=413)
+        return None, JSONResponse({"error": "file too large (max 20 MB)"}, status_code=413)
+    return data, None
+
+
+def image_id_of(data: bytes) -> str:
+    return hashlib.sha1(data).hexdigest()[:16]
+
+
+async def find(request: Request):
+    """Image + text request -> positions of the matching objects, in one call."""
+    form = await request.form()
+    data, err = await read_upload(form)
+    if err:
+        return err
+    text = str(form.get("query") or "").strip()[:MAX_QUERY_CHARS]
+    if not text:
+        return JSONResponse({"error": "empty query"}, status_code=400)
+
+    image_id = image_id_of(data)
+    feats = features.get(image_id)
+    if feats is None:  # same bytes seen before: skip the slow part
+        try:
+            result, _, feats = await run_in_threadpool(
+                pipeline.run, data, state["embedder"], DEFAULT_THRESHOLD, False)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        with_layout(feats, result)
+    remember(image_id, feats)
+
+    r = await run_in_threadpool(match_features, feats, text, lang_of(form.get("lang")))
+    layout = feats["layout"]
+    by_name = {o["name"]: o for o in layout["objects"]}
+    return JSONResponse({
+        "image_id": image_id,
+        "query": text,
+        "parsed": r["parsed"],
+        "size": layout["size"],
+        "grid": layout["grid"],
+        "count": len(r["matches"]),
+        "objects": [by_name[n] for n in r["matches"]],
+        "closest": [by_name[n] for n in r["closest"]],
+    })
+
+
+async def analyze(request: Request):
+    form = await request.form()
+    data, err = await read_upload(form)
+    if err:
+        return err
     try:
         threshold = float(form.get("threshold") or DEFAULT_THRESHOLD)
     except ValueError:
@@ -147,8 +215,8 @@ async def analyze(request: Request):
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
 
-    image_id = hashlib.sha1(data).hexdigest()[:16]
-    remember(image_id, feats)
+    image_id = image_id_of(data)
+    remember(image_id, with_layout(feats, result))
     result["image_id"] = image_id
     if text:
         result["query_result"] = await run_in_threadpool(
@@ -188,6 +256,7 @@ app = Starlette(
         Route("/", index),
         Route("/docs", docs),
         Route("/api/health", health),
+        Route("/api/find", find, methods=["POST"]),
         Route("/api/analyze", analyze, methods=["POST"]),
         Route("/api/query", query, methods=["POST"]),
         Route("/api/classify", classify, methods=["POST"]),

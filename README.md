@@ -179,6 +179,7 @@ for every endpoint:**
 | Method and path | Purpose |
 |---|---|
 | `GET /api/health` | Readiness, model, device (`cuda`, `mps`, `cpu`) |
+| `POST /api/find` | Image + text (multipart `file`, `query`) → pixel positions of the matching objects, in one call |
 | `POST /api/analyze` | Upload an image (multipart `file`): objects, groups, `image_id`. Add `images=false` in programs to skip the base64 PNGs. |
 | `POST /api/query` | `{"image_id", "text"}` → selected objects, with `match_numbers` |
 | `POST /api/classify` | `{"image_id", "labels"}` → label per object, with `class_numbers` |
