@@ -24,14 +24,29 @@ MODEL_ID = os.environ.get("IMGSIM_MODEL", "openai/clip-vit-large-patch14")
 
 
 def pick_device() -> str:
-    """IMGSIM_DEVICE if set, else Apple GPU (mps) / CUDA when available, else CPU."""
+    """IMGSIM_DEVICE if set, else NVIDIA GPU (cuda) / Apple GPU (mps) when available, else CPU."""
     if os.environ.get("IMGSIM_DEVICE"):
         return os.environ["IMGSIM_DEVICE"]
-    if torch.backends.mps.is_available():
-        return "mps"
     if torch.cuda.is_available():
         return "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
     return "cpu"
+
+
+DTYPES = {"float32": torch.float32, "float16": torch.float16, "bfloat16": torch.bfloat16}
+
+
+def pick_dtype(device: str) -> torch.dtype:
+    """IMGSIM_DTYPE if set (float32 | float16 | bfloat16), else half precision on GPUs
+    (about 2x faster, half the memory; same results on eval_queries.py) and float32 on CPU."""
+    name = os.environ.get("IMGSIM_DTYPE", "auto")
+    if name != "auto":
+        return DTYPES[name]
+    return torch.float16 if device in ("cuda", "mps") else torch.float32
+
+
+BATCH = 64  # images per forward pass (all rotations of all objects go in as one stream)
 
 
 DEFAULT_THRESHOLD = 0.91
@@ -49,24 +64,35 @@ def on_white(rgba: Image.Image) -> Image.Image:
 class Embedder:
     """Loads CLIP once; embed() is reusable across requests."""
 
-    def __init__(self, model_id: str = MODEL_ID, device: str | None = None):
+    def __init__(self, model_id: str = MODEL_ID, device: str | None = None,
+                 dtype: torch.dtype | None = None):
         self.device = device or pick_device()
-        self.model = CLIPModel.from_pretrained(model_id).eval().to(self.device)
+        self.dtype = dtype or pick_dtype(self.device)
+        self.model = CLIPModel.from_pretrained(model_id).eval().to(self.device, self.dtype)
         self.processor = CLIPProcessor.from_pretrained(model_id)
         self.model_id = model_id
         self.dim = self.model.config.projection_dim
 
+    def describe(self) -> str:
+        name = torch.cuda.get_device_name() if self.device == "cuda" else \
+            ("Apple GPU" if self.device == "mps" else "CPU")
+        return f"{self.model_id} on {self.device} ({name}), {str(self.dtype).replace('torch.', '')}"
+
     @torch.no_grad()
     def embed(self, images: list[Image.Image], rotations=(0, 90, 180, 270)) -> np.ndarray:
-        """L2-normalised CLIP embeddings, averaged over rotations for rotation robustness."""
+        """L2-normalised CLIP embeddings, averaged over rotations for rotation robustness.
+        All rotations of all images run as one batched stream (fewer, larger GPU passes)."""
+        if not images:
+            return np.zeros((0, self.dim), np.float32)
+        batch = [im.rotate(a, expand=True, fillcolor=(255, 255, 255)) for a in rotations for im in images]
         feats = []
-        for angle in rotations:
-            batch = [im.rotate(angle, expand=True, fillcolor=(255, 255, 255)) for im in images]
-            inputs = self.processor(images=batch, return_tensors="pt").to(self.device)
-            out = self.model.get_image_features(**inputs)  # v5: BaseModelOutputWithPooling
-            feats.append(torch.nn.functional.normalize(out.pooler_output, dim=-1))
-        f = torch.stack(feats).mean(0)
-        return torch.nn.functional.normalize(f, dim=-1).float().cpu().numpy()
+        for i in range(0, len(batch), BATCH):
+            inputs = self.processor(images=batch[i:i + BATCH], return_tensors="pt")
+            pixels = inputs["pixel_values"].to(self.device, self.dtype)
+            out = self.model.get_image_features(pixel_values=pixels)  # v5: BaseModelOutputWithPooling
+            feats.append(torch.nn.functional.normalize(out.pooler_output.float(), dim=-1))
+        f = torch.cat(feats).view(len(rotations), len(images), -1).mean(0)
+        return torch.nn.functional.normalize(f, dim=-1).cpu().numpy()
 
     @torch.no_grad()
     def embed_text(self, phrases: list[str], templates: tuple[str, ...] = (
@@ -74,9 +100,9 @@ class Embedder:
         """L2-normalised CLIP text embeddings, one per phrase, averaged over prompt templates."""
         texts = [t.format(p) for p in phrases for t in templates]
         inputs = self.processor(text=texts, return_tensors="pt", padding=True).to(self.device)
-        f = torch.nn.functional.normalize(self.model.get_text_features(**inputs).pooler_output, dim=-1)
-        f = f.view(len(phrases), len(templates), -1).mean(1)
-        return torch.nn.functional.normalize(f, dim=-1).float().cpu().numpy()
+        out = self.model.get_text_features(**inputs).pooler_output.float()
+        f = torch.nn.functional.normalize(out, dim=-1).view(len(phrases), len(templates), -1).mean(1)
+        return torch.nn.functional.normalize(f, dim=-1).cpu().numpy()
 
 
 def average_linkage(sim: np.ndarray, threshold: float) -> list[list[int]]:

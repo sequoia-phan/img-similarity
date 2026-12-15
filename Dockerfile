@@ -1,10 +1,20 @@
 # img-similarity: web app with the models baked in. It runs offline on any machine with Docker.
 #
+# One image for both cases: it uses an NVIDIA GPU when the container gets one, else the CPU.
 #   docker build -t img-similarity .
-#   docker run --rm -p 8000:8000 img-similarity          # then open http://localhost:8000
+#   docker run --rm --gpus all -p 8000:8000 img-similarity    # NVIDIA GPU (needs NVIDIA Container Toolkit)
+#   docker run --rm -p 8000:8000 img-similarity               # no GPU: falls back to the CPU
+# The startup log says which one is used: "ready: ... on cuda (NVIDIA ...), float16" or "on cpu".
 #
-# Faster, smaller variant (CLIP ViT-B/32 instead of ViT-L/14; less accurate):
-#   docker build --build-arg CLIP_MODEL=openai/clip-vit-base-patch32 -t img-similarity:fast .
+# Apple GPUs cannot be used from Docker (macOS does not pass the GPU into Docker's Linux VM):
+# on a Mac, run natively with ./run-mac.sh instead.
+#
+# Build arguments:
+#   TORCH_INDEX  PyTorch wheel index. Default: CUDA 13.2 (host needs an NVIDIA driver that
+#                supports CUDA 13.2). For a smaller CPU-only image (~2 GB less):
+#                --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu
+#   CLIP_MODEL   default openai/clip-vit-large-patch14; openai/clip-vit-base-patch32 is
+#                ~6x faster but less accurate.
 
 FROM python:3.15-slim
 
@@ -12,15 +22,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_ROOT_USER_ACTION=ignore \
     HF_HOME=/models
 
 WORKDIR /app
 
-# Python packages. PyTorch comes from its CPU-only index, because the default Linux wheel
-# pulls ~3 GB of CUDA libraries. OpenCV is the headless build, which needs no GUI/GL system
-# libraries; it is the same version as opencv-python in requirements.txt.
+# Python packages. PyTorch comes from TORCH_INDEX; its CUDA wheels bundle the CUDA runtime
+# libraries, so the host only needs the NVIDIA driver. OpenCV is the headless build (no GUI/GL
+# system libraries), the same version as opencv-python in requirements.txt.
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cu132
 COPY requirements.txt .
-RUN pip install --index-url https://download.pytorch.org/whl/cpu \
+RUN pip install --index-url "${TORCH_INDEX}" --extra-index-url https://pypi.org/simple \
         "torch==$(sed -n 's/^torch==\([^ ]*\).*/\1/p' requirements.txt)" \
  && grep -v '^opencv-python==' requirements.txt > /tmp/requirements-docker.txt \
  && pip install -r /tmp/requirements-docker.txt \
@@ -44,11 +56,14 @@ COPY sample*.png ./
 RUN useradd --create-home --uid 10001 app
 USER app
 
+# IMGSIM_DEVICE is left unset: the app picks cuda when a GPU is visible, else cpu.
+# NVIDIA_* tell the NVIDIA container runtime to expose the GPU's compute libraries.
 ENV HOST=0.0.0.0 \
     PORT=8000 \
     HF_HUB_OFFLINE=1 \
     IMGSIM_MODEL=${CLIP_MODEL} \
-    IMGSIM_DEVICE=cpu
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \

@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>img-similarity API</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#e3e3de; --accent:#2f6fde;
+          --code:#1f2329; --codeink:#e6e6e1; --ok:#1e7b34; --err:#c0392b; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; scroll-padding-top:16px; }
+  body { margin:0; font:14px/1.55 system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--ink); }
+  .layout { display:grid; grid-template-columns:230px minmax(0,1fr); max-width:1180px; margin:0 auto; }
+  nav { position:sticky; top:0; align-self:start; height:100vh; overflow:auto; padding:24px 12px 24px 20px;
+        border-right:1px solid var(--line); }
+  nav .brand { font-weight:700; font-size:15px; }
+  nav .ver { color:var(--mute); font-size:12px; margin-bottom:16px; }
+  nav a { display:block; color:var(--ink); text-decoration:none; padding:3px 8px; border-radius:6px; }
+  nav a:hover { background:#ebebe6; }
+  nav .h { color:var(--mute); font-size:11px; text-transform:uppercase; letter-spacing:.05em; margin:14px 8px 4px; }
+  nav code { font-size:12px; }
+  main { padding:24px 32px 80px; min-width:0; }
+  @media (max-width:860px) { .layout { grid-template-columns:1fr; } nav { position:static; height:auto; border:0; } main { padding:16px; } }
+  h1 { font-size:24px; margin:0 0 6px; }
+  h2 { font-size:19px; margin:44px 0 10px; padding-top:8px; border-top:1px solid var(--line); }
+  h3 { font-size:15px; margin:22px 0 8px; }
+  p { margin:8px 0; }
+  .sub { color:var(--mute); margin:0 0 18px; }
+  a { color:var(--accent); }
+  code { font:12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background:#ebebe6; padding:1px 5px; border-radius:4px; }
+  table { border-collapse:collapse; width:100%; margin:8px 0 14px; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  th, td { text-align:left; vertical-align:top; padding:7px 10px; border-top:1px solid var(--line); }
+  th { background:#f0f0ec; font-weight:600; border-top:0; }
+  .method { display:inline-block; font:700 11px/1 ui-monospace, monospace; padding:5px 7px; border-radius:5px; color:#fff; margin-right:8px; vertical-align:2px; }
+  .GET { background:#1e7b34; } .POST { background:var(--accent); } .DELETE { background:#b42318; }
+  .endpoint { font:600 16px ui-monospace, monospace; }
+  .note { background:#fff8e6; border:1px solid #f1dfa6; border-radius:8px; padding:9px 12px; margin:10px 0; }
+
+  .code { margin:10px 0 16px; border-radius:9px; overflow:hidden; background:var(--code); }
+  .tabs { display:flex; align-items:center; gap:2px; padding:6px 6px 0; background:#2a2f36; }
+  .tabs button { font:12px system-ui, sans-serif; color:#aab; background:transparent; border:0; padding:6px 12px;
+                 border-radius:6px 6px 0 0; cursor:pointer; }
+  .tabs button.on { color:#fff; background:var(--code); }
+  .tabs .copy { margin-left:auto; border-radius:6px; margin-bottom:6px; }
+  .tabs .copy:hover { color:#fff; }
+  .code pre { margin:0; padding:12px 14px; overflow:auto; color:var(--codeink);
+              font:12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .tk-c { color:#8b949e; font-style:italic; }   /* comment */
+  .tk-s { color:#a5d6ff; }                       /* string */
+  .tk-k { color:#ff7b72; }                       /* keyword */
+  .tk-n { color:#79c0ff; }                       /* number */
+  .tk-l { color:#79c0ff; }                       /* true / false / null */
+  .tk-f { color:#d2a8ff; }                       /* function call */
+  .tk-cmd { color:#d2a8ff; font-weight:600; }    /* curl, python3, node */
+  .tk-flag { color:#ffa657; }                    /* -F, --form-string */
+  .tk-v { color:#ffa657; }                       /* $ID, $( */
+  .tk-u { color:#7ee787; }                       /* URL */
+  .tk-key { color:#7ee787; }                     /* JSON key */
+  .tk-tag { color:#7ee787; }                     /* HTML tag */
+  pre.json { background:var(--code); color:var(--codeink); border-radius:9px; padding:12px 14px; overflow:auto;
+             font:12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; margin:10px 0 16px; }
+
+  .try { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .try .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  .try input[type=text], .try textarea { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:7px; }
+  .try input[type=text] { flex:1; min-width:200px; }
+  .try textarea { width:100%; min-height:54px; }
+  .try button { font:inherit; padding:7px 14px; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+  .try button.alt { background:#fff; color:var(--accent); }
+  .try button:disabled { opacity:.5; cursor:default; }
+  #tryStatus { color:var(--mute); }
+  #tryStatus.err { color:var(--err); }
+  #tryOut { max-height:420px; }
+  .pill { display:inline-block; background:#eef3fd; color:var(--accent); border-radius:999px; padding:1px 9px; font-size:12px; margin-left:6px; }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+  <div class="brand">img-similarity API</div>
+  <div class="ver">version 1 · <a href="/">open the app</a></div>
+  <a href="#overview">Overview</a>
+  <a href="#flow">Typical flow</a>
+  <div class="h">Endpoints</div>
+  <a href="#health"><code>GET</code> /api/health</a>
+  <a href="#analyze"><code>POST</code> /api/analyze</a>
+  <a href="#query"><code>POST</code> /api/query</a>
+  <a href="#classify"><code>POST</code> /api/classify</a>
+  <a href="#delete"><code>DELETE</code> /api/image/{id}</a>
+  <div class="h">Reference</div>
+  <a href="#objects">Objects &amp; numbers</a>
+  <a href="#text">Text requests</a>
+  <a href="#errors">Errors</a>
+  <a href="#client">JavaScript client</a>
+  <a href="#notes">Integration notes</a>
+  <a href="#try">Try it</a>
+</nav>
+
+<main>
+<h1>img-similarity HTTP API</h1>
+<p class="sub">Cut a grid image into objects, group the objects that look alike, and select objects
+  from text requests in English or Vietnamese. Every example below uses <b>curl</b> and
+  <b>JavaScript</b> (<code>fetch</code>, which works in browsers and Node.js 18+).</p>
+
+<h2 id="overview">Overview</h2>
+<table>
+  <tr><td style="width:150px">Base URL</td><td><code id="baseShown">http://127.0.0.1:8000</code> (this server). A Docker container serves <code>http://&lt;host&gt;:8000</code>.</td></tr>
+  <tr><td>Format</td><td>JSON responses. <code>analyze</code> takes <code>multipart/form-data</code>; the other POSTs take JSON.</td></tr>
+  <tr><td>Authentication</td><td>None. Put a gateway in front before exposing it beyond a trusted network (see <a href="#notes">notes</a>).</td></tr>
+  <tr><td>Languages</td><td>Requests and labels in English or Vietnamese, with or without accents.</td></tr>
+  <tr><td>State</td><td>The server keeps the last <b>16</b> analysed images <b>in memory</b>, keyed by <code>image_id</code>. They are lost on restart.</td></tr>
+</table>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Purpose</th><th>Typical time</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/api/health</code></td><td>Readiness, model, device</td><td>instant</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/api/analyze</code></td><td>Upload an image: cut, embed, group (optionally run one request)</td><td>2.5 s on a GPU; 5–60 s on a CPU</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/api/query</code></td><td>Select objects by a text request</td><td>~15 ms</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/api/classify</code></td><td>Sort all objects into labels</td><td>~15 ms per label</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/api/image/{image_id}</code></td><td>Forget an analysed image</td><td>instant</td></tr>
+</table>
+
+<h2 id="flow">Typical flow</h2>
+<ol>
+  <li><code>POST /api/analyze</code> with the image, once per image. Keep the returned <code>image_id</code>.</li>
+  <li><code>POST /api/query</code> or <code>/api/classify</code> with that <code>image_id</code>, as often as needed. These are fast.</li>
+  <li>Optionally <code>DELETE /api/image/{image_id}</code> when done.</li>
+</ol>
+<p>If step 2 returns <b>404</b>, the server has forgotten the image (restart, or more than 16 newer
+  images). Analyse it again. The id comes from the file's bytes, so you get the same <code>image_id</code> back.</p>
+<div class="code" data-curl="flow-curl" data-js="flow-js"></div>
+
+<!-- ======================================================================= health -->
+<h2 id="health"><span class="method GET">GET</span><span class="endpoint">/api/health</span></h2>
+<p>Returns <code>200</code> when the server is ready. The server only accepts connections after the
+  model has loaded, so a refused connection means it's still starting (up to a minute).</p>
+<div class="code" data-curl="health-curl" data-js="health-js"></div>
+<pre class="json" data-src="health-res"></pre>
+<table>
+  <tr><th style="width:190px">Field</th><th>Meaning</th></tr>
+  <tr><td><code>device</code></td><td><code>cuda</code> (NVIDIA GPU), <code>mps</code> (Apple GPU) or <code>cpu</code></td></tr>
+  <tr><td><code>dtype</code></td><td>Model precision: <code>float16</code> on GPUs, <code>float32</code> on the CPU</td></tr>
+  <tr><td><code>vietnamese_translation</code></td><td><code>false</code> if the translation model is missing; Vietnamese then uses the built-in glossary only</td></tr>
+  <tr><td><code>limits</code></td><td>Longer queries and labels are cut to these lengths; larger uploads get <code>413</code></td></tr>
+</table>
+
+<!-- ======================================================================= analyze -->
+<h2 id="analyze"><span class="method POST">POST</span><span class="endpoint">/api/analyze</span></h2>
+<p>Upload an image. The server finds the grid tiles, cuts out every object, embeds each object with CLIP
+  and groups similar objects. It can also run one text request in the same call.</p>
+<h3>Request: <code>multipart/form-data</code></h3>
+<table>
+  <tr><th>Field</th><th>Required</th><th>Default</th><th>Description</th></tr>
+  <tr><td><code>file</code></td><td>yes</td><td></td><td>The image: PNG, JPEG, WebP, BMP… up to 20 MB</td></tr>
+  <tr><td><code>query</code></td><td>no</td><td></td><td>A text request to run right away; the result comes back as <code>query_result</code></td></tr>
+  <tr><td><code>lang</code></td><td>no</td><td><code>auto</code></td><td><code>auto</code>, <code>en</code> or <code>vi</code>: a hint for the query (see <a href="#text">text requests</a>)</td></tr>
+  <tr><td><code>threshold</code></td><td>no</td><td><code>0.91</code></td><td>Similarity (0–1) needed for two objects to share a group. Higher means stricter.</td></tr>
+  <tr><td><code>images</code></td><td>no</td><td><code>true</code></td><td><code>false</code> leaves out the base64 PNGs (<code>debug</code>, <code>objects[].image</code>). Use it in programs: the response drops from about 1.5 MB to a few KB.</td></tr>
+</table>
+<div class="code" data-curl="analyze-curl" data-js="analyze-js"></div>
+<p class="note">With <code>FormData</code>, don't set a <code>Content-Type</code> header yourself: <code>fetch</code> adds it, together with the multipart boundary.</p>
+<h3>Response <code>200</code> <span class="pill">real output, shortened</span></h3>
+<pre class="json" data-src="analyze-res"></pre>
+<table>
+  <tr><th style="width:170px">Field</th><th>Meaning</th></tr>
+  <tr><td><code>image_id</code></td><td>Use it in <code>query</code>, <code>classify</code> and <code>DELETE</code>. It's the first 16 hex digits of the file's SHA-1, so the same file always gets the same id.</td></tr>
+  <tr><td><code>size</code></td><td>Image <code>[width, height]</code> in pixels</td></tr>
+  <tr><td><code>grid</code></td><td><code>[rows, columns]</code> of tiles found</td></tr>
+  <tr><td><code>tiles[]</code></td><td><code>number</code> (1..N in reading order), <code>row</code> and <code>col</code> (0-based), <code>box</code></td></tr>
+  <tr><td><code>objects[]</code></td><td>Each object found; see <a href="#objects">objects &amp; numbers</a></td></tr>
+  <tr><td><code>objects[].image</code></td><td>Only with <code>images=true</code>: the cut-out as a PNG data URI on transparency</td></tr>
+  <tr><td><code>debug</code></td><td>Only with <code>images=true</code>: the image with tiles, numbers and boxes drawn (PNG data URI)</td></tr>
+  <tr><td><code>similarity</code></td><td>N×N cosine similarities, in the same order as <code>objects</code> (1.0 = identical)</td></tr>
+  <tr><td><code>groups</code></td><td>Lists of object <code>name</code>s that look alike at <code>threshold</code>. Every object is in exactly one group; the largest groups come first.</td></tr>
+  <tr><td><code>timing_ms</code></td><td>Time spent cutting (<code>segment</code>) and running CLIP (<code>embed</code>)</td></tr>
+  <tr><td><code>query_result</code></td><td>Only when <code>query</code> was given: same shape as the <a href="#query"><code>/api/query</code></a> response</td></tr>
+</table>
+
+<!-- ======================================================================= query -->
+<h2 id="query"><span class="method POST">POST</span><span class="endpoint">/api/query</span></h2>
+<p>Select objects with a text request. Only the text is run through the model, so it's fast.</p>
+<h3>Request: JSON</h3>
+<table>
+  <tr><th>Field</th><th>Required</th><th>Default</th><th>Description</th></tr>
+  <tr><td><code>image_id</code></td><td>yes</td><td></td><td>From <code>/api/analyze</code></td></tr>
+  <tr><td><code>text</code></td><td>yes</td><td></td><td>The request, e.g. <code>green capsules</code>, <code>everything except stars</code>, <code>chọn tất cả ô có màn hình</code>. Max 300 characters.</td></tr>
+  <tr><td><code>lang</code></td><td>no</td><td><code>auto</code></td><td><code>auto</code>, <code>en</code> or <code>vi</code></td></tr>
+</table>
+<div class="code" data-curl="query-curl" data-js="query-js"></div>
+<h3>Response <code>200</code> <span class="pill">real output, shortened</span></h3>
+<pre class="json" data-src="query-res"></pre>
+<table>
+  <tr><th style="width:150px">Field</th><th>Meaning</th></tr>
+  <tr><td><code>matches</code></td><td><b>The answer:</b> names of the selected objects</td></tr>
+  <tr><td><code>match_numbers</code></td><td>The same objects as position numbers (<code>"3"</code>, <code>"5b"</code>), in the same order</td></tr>
+  <tr><td><code>parsed</code></td><td>How the request was understood. Translated terms show their source: <code>pill ← viên thuốc</code>. <code>lang</code> is the language used. Useful to show to users.</td></tr>
+  <tr><td><code>excluded</code></td><td>Objects that matched an include term but were removed by an exclude term ("… except …")</td></tr>
+  <tr><td><code>closest</code></td><td>Only when nothing matched: up to 3 likely candidates, for a "did you mean" hint</td></tr>
+  <tr><td><code>scores</code></td><td>Per object, how strongly it fits (0–1). <b>Diagnostic only.</b> Selection also uses colour, point counts, a comparison against other object names, and group agreement, so a high score doesn't mean selected (above, <code>obj_2_2_0</code> scores 0.927 but isn't a pill). Always use <code>matches</code>.</td></tr>
+  <tr><td><code>terms[]</code></td><td>Per parsed term: its parts (<code>noun</code>, <code>colours</code>, <code>points</code>, Vietnamese <code>source</code>), the objects it matched, and per-object <code>noun_prob</code> and <code>colour_score</code> in <code>objects</code> order (<code>colour_score</code> ≥ 1.0 means the colour is present)</td></tr>
+</table>
+<p>An empty <code>matches</code> is a normal <code>200</code> answer: nothing fits the request.</p>
+
+<!-- ======================================================================= classify -->
+<h2 id="classify"><span class="method POST">POST</span><span class="endpoint">/api/classify</span></h2>
+<p>Sort every object into one of your labels. An object gets a label only if a search for that label
+  would select it. If several labels would, the best-fitting one wins. Objects that fit no label are
+  reported as unclassified.</p>
+<h3>Request: JSON</h3>
+<table>
+  <tr><th>Field</th><th>Required</th><th>Default</th><th>Description</th></tr>
+  <tr><td><code>image_id</code></td><td>yes</td><td></td><td>From <code>/api/analyze</code></td></tr>
+  <tr><td><code>labels</code></td><td>yes</td><td></td><td>Labels separated by commas, <code>;</code> or new lines; max 2000 characters and 30 labels. A label is a plain name (<code>pill</code>), or <code>name: request</code> to give it its own request: <code>round things: ball or ring</code>, <code>thuốc xanh: viên thuốc màu xanh lá</code>.</td></tr>
+  <tr><td><code>lang</code></td><td>no</td><td><code>auto</code></td><td><code>auto</code>, <code>en</code> or <code>vi</code></td></tr>
+</table>
+<div class="code" data-curl="classify-curl" data-js="classify-js"></div>
+<h3>Response <code>200</code> <span class="pill">real output, shortened</span></h3>
+<pre class="json" data-src="classify-res"></pre>
+<table>
+  <tr><th style="width:220px">Field</th><th>Meaning</th></tr>
+  <tr><td><code>labels</code></td><td>Label names in order, after parsing and removing duplicates</td></tr>
+  <tr><td><code>classes</code> / <code>class_numbers</code></td><td>Label → objects (names / position numbers). Every label is present, possibly with an empty list.</td></tr>
+  <tr><td><code>unclassified</code> / <code>unclassified_numbers</code></td><td>Objects that no label selected</td></tr>
+  <tr><td><code>assign</code></td><td>Object name → label, or <code>null</code></td></tr>
+  <tr><td><code>confidence</code></td><td>Object name → 0–1 confidence of its label (0 when unclassified)</td></tr>
+  <tr><td><code>parsed</code></td><td>How each label's request was understood</td></tr>
+  <tr><td><code>scores</code></td><td>Label → object → fit score (diagnostic, like the query <code>scores</code>)</td></tr>
+</table>
+
+<!-- ======================================================================= delete -->
+<h2 id="delete"><span class="method DELETE">DELETE</span><span class="endpoint">/api/image/{image_id}</span></h2>
+<p>Drop the server's stored data for an image. It's safe to call twice.</p>
+<div class="code" data-curl="delete-curl" data-js="delete-js"></div>
+<pre class="json">{"removed": true}</pre>
+<p><code>removed</code> is <code>false</code> when the server didn't have it, either because it was already deleted or had expired.</p>
+
+<!-- ======================================================================= reference -->
+<h2 id="objects">Objects, numbers and positions</h2>
+<table>
+  <tr><th>Field</th><th>Example</th><th>Meaning</th></tr>
+  <tr><td><code>name</code></td><td><code>"obj_1_1_0"</code></td><td>Stable id inside this analysis: <code>obj_&lt;row&gt;_&lt;col&gt;_&lt;k&gt;</code> (0-based tile row and column; <code>k</code> = 0 for the tile's main object, then 1, 2… for extra objects, largest first)</td></tr>
+  <tr><td><code>number</code></td><td><code>"5"</code>, <code>"5b"</code></td><td>Human-friendly number. Tiles are numbered 1..N in reading order. The main object takes the tile number; extra objects get a letter. The same numbers are drawn on the <code>debug</code> image.</td></tr>
+  <tr><td><code>tile</code></td><td><code>[1, 1]</code></td><td><code>[row, col]</code> of its tile, 0-based</td></tr>
+  <tr><td><code>position</code></td><td><code>"row 2, col 2"</code></td><td>The same as text, 1-based, in English</td></tr>
+  <tr><td><code>box</code></td><td><code>[457, 406, 110, 254]</code></td><td>Bounding box in the original image's pixels: <code>[x, y, width, height]</code> from the top-left corner</td></tr>
+</table>
+<p>Object lists in every response (<code>matches</code>, <code>groups</code>, <code>classes</code>…) use <code>name</code>. The <code>*_numbers</code> fields give the same objects as <code>number</code>.
+  Look up details with <code>analysis.objects.find(o =&gt; o.name === name)</code>.</p>
+
+<h2 id="text">Text requests</h2>
+<p>The same rules apply to <code>query</code>, to <code>classify</code> label requests and to the <code>analyze</code> <code>query</code> field.</p>
+<table>
+  <tr><th>Form</th><th>English</th><th>Vietnamese</th></tr>
+  <tr><td>Object</td><td><code>pill</code>, <code>the plant</code>, <code>select all the stars</code></td><td><code>viên thuốc</code>, <code>cái cây</code>, <code>chọn tất cả ngôi sao</code></td></tr>
+  <tr><td>Colour</td><td><code>green capsules</code>, <code>black star</code></td><td><code>viên thuốc màu xanh lá</code>, <code>ngôi sao màu đen</code></td></tr>
+  <tr><td>Several colours</td><td><code>green and white capsule</code> (both) · <code>red or blue pill</code> (either)</td><td><code>xanh lá và trắng</code> · <code>đỏ hoặc xanh</code></td></tr>
+  <tr><td>Alternatives</td><td><code>the star or the plant</code>, <code>pill, star</code></td><td><code>ngôi sao hoặc cái cây</code></td></tr>
+  <tr><td>Exclusion</td><td><code>everything except stars</code>, <code>pills but not blue</code></td><td><code>tất cả trừ ngôi sao</code>, <code>không phải</code></td></tr>
+  <tr><td>Point count</td><td><code>four-pointed star</code>, <code>star with 4 points</code></td><td><code>ngôi sao 4 cánh</code>, <code>ngôi sao năm cánh</code></td></tr>
+  <tr><td>Colour only</td><td><code>blue</code>, <code>everything green</code></td><td><code>màu tím</code></td></tr>
+</table>
+<ul>
+  <li><b>Colours</b> are measured from the object's pixels: red, orange, yellow, green, cyan, blue, purple, pink, white, black, gray (and Vietnamese "xanh" = green or blue).</li>
+  <li><b>Point counts</b> are counted on the object's outline, because the model can't count.</li>
+  <li><b><code>lang</code></b>: Vietnamese with accents is always detected. Unaccented Vietnamese (<code>man hinh</code>) is detected when it contains a known phrase; <code>lang: "vi"</code> forces it. <code>parsed.lang</code> shows what was used.</li>
+  <li>Recognition uses CLIP and isn't perfect. Show <code>parsed</code> to users so they can rephrase, and use <code>closest</code> as a hint when nothing matched.</li>
+</ul>
+
+<h2 id="errors">Errors</h2>
+<p>Errors return a JSON body <code>{"error": "&lt;message&gt;"}</code> with a 4xx status:</p>
+<table>
+  <tr><th>Status</th><th><code>error</code></th><th>When</th><th>What to do</th></tr>
+  <tr><td>400</td><td><code>no file uploaded</code></td><td><code>analyze</code> without a <code>file</code> field</td><td>Send the image as <code>file</code></td></tr>
+  <tr><td>400</td><td><code>could not decode image</code></td><td>The file isn't a readable image</td><td>Check the file</td></tr>
+  <tr><td>400</td><td><code>threshold must be a number</code></td><td>Bad <code>threshold</code></td><td>Send e.g. <code>0.91</code></td></tr>
+  <tr><td>400</td><td><code>expected a JSON object</code></td><td>Body isn't a JSON object</td><td>Send JSON with <code>Content-Type: application/json</code></td></tr>
+  <tr><td>400</td><td><code>empty query</code> / <code>no labels given</code></td><td>Missing <code>text</code> / <code>labels</code></td><td>Send some text</td></tr>
+  <tr><td>404</td><td><code>unknown or expired image_id; analyze the image again</code></td><td>The server no longer has the image</td><td>Call <code>/api/analyze</code> again with the same file</td></tr>
+  <tr><td>405</td><td><i>plain text</i> <code>Method Not Allowed</code></td><td>Wrong HTTP method</td><td>Check the method</td></tr>
+  <tr><td>413</td><td><code>file too large (max 20 MB)</code></td><td>Upload over 20 MB</td><td>Resize or compress the image</td></tr>
+</table>
+<p>A refused connection means the server isn't running, or is still loading the model.</p>
+<div class="code" data-curl="errors-curl" data-js="errors-js"></div>
+
+<h2 id="client">JavaScript client</h2>
+<p><code>examples/imgsim-client.mjs</code> in the project is a small, dependency-free client for browsers and Node.js 18+.
+  It throws <code>ImgSimError</code>, which carries <code>.status</code>, for any non-2xx answer, and <code>queryOrAnalyze()</code> re-analyses automatically on 404.
+  Try it from the project folder: <code>node examples/imgsim-client.mjs sample7.png "tất cả viên thuốc"</code>.</p>
+<div class="code" data-tabs="client-js:Node.js,client-browser:Browser"></div>
+
+<h2 id="notes">Integration notes</h2>
+<ul>
+  <li><b>Analyse once, query many times.</b> <code>analyze</code> is the expensive call; <code>query</code> and <code>classify</code> reuse its results.</li>
+  <li><b>Handle 404 by re-analysing.</b> The cache is in memory, holds 16 images and is cleared on restart. Keep the original file to recover.</li>
+  <li><b>Set long timeouts for <code>analyze</code>:</b> up to a few minutes on slow CPUs; about 30 s for the rest. <code>/api/health</code> shows whether a GPU is used.</li>
+  <li><b>Requests run concurrently</b> but share one model: several <code>analyze</code> calls at once take proportionally longer. Queue them on your side if latency matters.</li>
+  <li><b>Browser JavaScript on another website</b> is blocked by CORS unless the server allows that origin. Start it with
+    <code>IMGSIM_CORS_ORIGINS=https://your-app.example.com</code> (comma-separated, or <code>*</code>); with Docker, <code>docker run -e IMGSIM_CORS_ORIGINS=… …</code>. Server-side callers (Node, Python, curl) don't need this.</li>
+  <li><b>No authentication.</b> The server listens on <code>127.0.0.1</code> by default; the Docker image listens on all interfaces. Put a reverse proxy or API gateway in front for TLS and authentication before exposing it beyond a trusted network.</li>
+  <li><b>Coordinates</b> (<code>box</code>) are in the uploaded image's pixels. Scale them if you display the image resized.</li>
+  <li><b>Versioning:</b> <code>api_version</code> in <code>/api/health</code>. Fields may be added later; existing fields keep their meaning.</li>
+</ul>
+
+<!-- ======================================================================= try it -->
+<h2 id="try">Try it</h2>
+<div class="try">
+  <div class="row"><label for="tryBase">Server</label><input type="text" id="tryBase">
+    <button class="alt" id="tryHealth">GET /api/health</button></div>
+  <div class="row"><input type="file" id="tryFile" accept="image/*">
+    <label><input type="checkbox" id="tryImages"> include images</label>
+    <button id="tryAnalyze" disabled>POST /api/analyze</button></div>
+  <div class="row"><label for="tryId">image_id</label><input type="text" id="tryId" placeholder="filled in after analyze">
+    <button class="alt" id="tryDelete">DELETE</button></div>
+  <div class="row"><input type="text" id="tryText" value="tất cả viên thuốc"><button id="tryQuery">POST /api/query</button></div>
+  <textarea id="tryLabels">pill, plant
+round things: ball or ring</textarea>
+  <div class="row"><button id="tryClassify">POST /api/classify</button> <span id="tryStatus"></span></div>
+  <pre class="json" id="tryOut">Responses appear here.</pre>
+</div>
+</main>
+</div>
+
+<!-- ======================================================================= snippets
+     Plain text, rendered with textContent: what you see is exactly what is here. -->
+<script type="text/plain" id="flow-curl">
+# 1. analyse once (images=false: skip base64 PNGs in the response)
+curl -s -F file=@sample7.png -F images=false http://127.0.0.1:8000/api/analyze > analysis.json
+ID=$(python3 -c "import json; print(json.load(open('analysis.json'))['image_id'])")
+
+# 2. ask as many questions as needed
+curl -s -H 'Content-Type: application/json' \
+     -d "{\"image_id\": \"$ID\", \"text\": \"tất cả viên thuốc\"}" \
+     http://127.0.0.1:8000/api/query
+</script>
+<script type="text/plain" id="flow-js">
+const BASE = "http://127.0.0.1:8000";
+
+// 1. analyse once: `file` is a File/Blob (from <input type="file">, or fs.openAsBlob in Node)
+const form = new FormData();
+form.append("file", file, "sample7.png");
+form.append("images", "false");
+const analysis = await (await fetch(`${BASE}/api/analyze`, { method: "POST", body: form })).json();
+
+// 2. ask as many questions as needed
+const res = await fetch(`${BASE}/api/query`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ image_id: analysis.image_id, text: "tất cả viên thuốc" }),
+});
+const result = await res.json();
+console.log(result.match_numbers);   // ["3"]
+</script>
+
+<script type="text/plain" id="health-curl">
+curl -s http://127.0.0.1:8000/api/health
+</script>
+<script type="text/plain" id="health-js">
+const res = await fetch("http://127.0.0.1:8000/api/health");
+const health = await res.json();
+console.log(`${health.model} on ${health.device}`);   // e.g. "… on cuda"
+</script>
+<script type="text/plain" id="health-res">
+{
+  "status": "ready",
+  "api_version": "1",
+  "model": "openai/clip-vit-large-patch14",
+  "device": "mps",
+  "dtype": "float16",
+  "vietnamese_translation": true,
+  "cached_images": 0,
+  "limits": {
+    "max_upload_bytes": 20971520,
+    "max_query_chars": 300,
+    "max_labels_chars": 2000,
+    "cached_images_max": 16
+  }
+}
+</script>
+
+<script type="text/plain" id="analyze-curl">
+curl -s http://127.0.0.1:8000/api/analyze \
+  -F file=@sample7.png \
+  -F images=false \
+  -F "query=tất cả viên thuốc"
+</script>
+<script type="text/plain" id="analyze-js">
+// Browser: const file = document.querySelector("input[type=file]").files[0];
+// Node:    const file = await (await import("node:fs")).openAsBlob("sample7.png");
+const form = new FormData();
+form.append("file", file, file.name ?? "image.png");
+form.append("images", "false");
+form.append("query", "tất cả viên thuốc");          // optional
+
+const res = await fetch("http://127.0.0.1:8000/api/analyze", { method: "POST", body: form });
+if (!res.ok) throw new Error((await res.json()).error);
+const analysis = await res.json();
+console.log(analysis.image_id, analysis.grid, analysis.objects.length);
+</script>
+<script type="text/plain" id="analyze-res">
+{
+  "image_id": "ce9b9f37a3b59d3a",
+  "size": [702, 704],
+  "grid": [3, 3],
+  "threshold": 0.91,
+  "tiles": [
+    {"number": 1, "row": 0, "col": 0, "box": [0, 0, 239, 234]},
+    {"number": 2, "row": 0, "col": 1, "box": [239, 0, 233, 234]}
+  ],
+  "objects": [
+    {"name": "obj_0_0_0", "number": "1", "tile": [0, 0], "box": [4, 41, 179, 137], "position": "row 1, col 1"},
+    {"name": "obj_0_1_0", "number": "2", "tile": [0, 1], "box": [285, 17, 145, 212], "position": "row 1, col 2"},
+    {"name": "obj_0_2_0", "number": "3", "tile": [0, 2], "box": [503, 53, 145, 141], "position": "row 1, col 3"}
+  ],
+  "similarity": [[1.0, 0.7833, 0.6929], [0.7833, 1.0, 0.7148], [0.6929, 0.7148, 1.0]],
+  "groups": [["obj_1_1_0", "obj_1_1_1"], ["obj_0_0_0"], ["obj_0_1_0"]],
+  "timing_ms": {"segment": 276, "embed": 3145},
+  "query_result": { "...": "same as the /api/query response" }
+}
+</script>
+
+<script type="text/plain" id="query-curl">
+curl -s http://127.0.0.1:8000/api/query \
+  -H 'Content-Type: application/json' \
+  -d '{"image_id": "ce9b9f37a3b59d3a", "text": "tất cả viên thuốc", "lang": "auto"}'
+</script>
+<script type="text/plain" id="query-js">
+const res = await fetch("http://127.0.0.1:8000/api/query", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ image_id: imageId, text: "tất cả viên thuốc", lang: "auto" }),
+});
+if (res.status === 404) { /* server forgot the image: analyse it again */ }
+const result = await res.json();
+console.log(result.parsed.include, result.match_numbers);   // ["pill ← tất cả viên thuốc"] ["3"]
+</script>
+<script type="text/plain" id="query-res">
+{
+  "query": "tất cả viên thuốc",
+  "parsed": {"include": ["pill ← tất cả viên thuốc"], "exclude": [], "lang": "vi"},
+  "matches": ["obj_0_2_0"],
+  "match_numbers": ["3"],
+  "scores": {"obj_0_0_0": 0.022, "obj_0_2_0": 1.0, "obj_1_2_0": 0.53, "obj_2_2_0": 0.927},
+  "excluded": [],
+  "closest": [],
+  "terms": [
+    {
+      "kind": "include",
+      "term": {"noun": "pill", "colours": [], "source": "tất cả viên thuốc", "points": null},
+      "label": "pill",
+      "matched": ["obj_0_2_0"],
+      "noun_prob": [0.022, 0.145, 1.0],
+      "colour_score": [1.0, 1.0, 1.0]
+    }
+  ]
+}
+</script>
+
+<script type="text/plain" id="classify-curl">
+curl -s http://127.0.0.1:8000/api/classify \
+  -H 'Content-Type: application/json' \
+  -d '{"image_id": "ce9b9f37a3b59d3a", "labels": "pill, plant\nround things: ball or ring"}'
+</script>
+<script type="text/plain" id="classify-js">
+const res = await fetch("http://127.0.0.1:8000/api/classify", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ image_id: imageId, labels: "pill, plant\nround things: ball or ring" }),
+});
+const classes = await res.json();
+for (const [label, numbers] of Object.entries(classes.class_numbers)) {
+  console.log(label, numbers);       // pill ["3"], plant ["4", "8"], …
+}
+console.log("unclassified", classes.unclassified_numbers);
+</script>
+<script type="text/plain" id="classify-res">
+{
+  "labels": ["pill", "plant", "round things"],
+  "parsed": {
+    "pill": {"include": ["pill"], "exclude": [], "lang": "en"},
+    "plant": {"include": ["plant"], "exclude": [], "lang": "en"},
+    "round things": {"include": ["ball", "ring"], "exclude": [], "lang": "en"}
+  },
+  "classes": {"pill": ["obj_0_2_0"], "plant": ["obj_1_0_0", "obj_2_1_0"], "round things": ["obj_0_1_0", "obj_1_2_0"]},
+  "class_numbers": {"pill": ["3"], "plant": ["4", "8"], "round things": ["2", "5b", "5c", "6"]},
+  "unclassified": ["obj_0_0_0", "obj_1_1_0", "obj_2_0_0", "obj_2_2_0"],
+  "unclassified_numbers": ["1", "5", "7", "9"],
+  "assign": {"obj_0_0_0": null, "obj_0_2_0": "pill", "obj_1_0_0": "plant"},
+  "confidence": {"obj_0_0_0": 0.0, "obj_0_2_0": 1.0, "obj_1_0_0": 0.94},
+  "scores": {"pill": {"obj_0_2_0": 1.0}, "plant": {"obj_1_0_0": 0.94}}
+}
+</script>
+
+<script type="text/plain" id="delete-curl">
+curl -s -X DELETE http://127.0.0.1:8000/api/image/ce9b9f37a3b59d3a
+</script>
+<script type="text/plain" id="delete-js">
+await fetch(`http://127.0.0.1:8000/api/image/${imageId}`, { method: "DELETE" });
+</script>
+
+<script type="text/plain" id="errors-curl">
+# -w prints the HTTP status after the body
+curl -s -w '  [%{http_code}]\n' -H 'Content-Type: application/json' \
+     -d '{"image_id": "nope", "text": "pill"}' http://127.0.0.1:8000/api/query
+# {"error":"unknown or expired image_id; analyze the image again"}  [404]
+</script>
+<script type="text/plain" id="errors-js">
+async function call(path, init) {
+  const res = await fetch("http://127.0.0.1:8000" + path, init);
+  const text = await res.text();
+  let body;
+  try { body = JSON.parse(text); } catch { body = { error: text }; }   // 405 is plain text
+  if (!res.ok) {
+    const err = new Error(body.error ?? res.statusText);
+    err.status = res.status;        // 400 bad input, 404 unknown image_id, 413 too large
+    throw err;
+  }
+  return body;
+}
+</script>
+
+<script type="text/plain" id="client-js">
+// Node.js 18+, from the project folder
+import { openAsBlob } from "node:fs";
+import { ImgSimClient, ImgSimError } from "./examples/imgsim-client.mjs";
+
+const api = new ImgSimClient("http://127.0.0.1:8000");
+const file = await openAsBlob("sample7.png", { type: "image/png" });
+
+const analysis = await api.analyze(file, { filename: "sample7.png", images: false });
+const pills = await api.query(analysis.image_id, "tất cả viên thuốc");
+console.log(pills.match_numbers);                       // ["3"]
+
+const classes = await api.classify(analysis.image_id, "pill, plant\nround things: ball or ring");
+console.log(classes.class_numbers, classes.unclassified_numbers);
+
+// re-analyses by itself if the server answers 404
+const again = await api.queryOrAnalyze(file, analysis.image_id, "plant");
+</script>
+<script type="text/plain" id="client-browser">
+<input type="file" id="picker" accept="image/*">
+<script type="module">
+  import { ImgSimClient } from "./imgsim-client.mjs";   // serve the file next to your page
+  const api = new ImgSimClient("http://127.0.0.1:8000");  // other origin? set IMGSIM_CORS_ORIGINS
+
+  document.getElementById("picker").onchange = async (e) => {
+    const analysis = await api.analyze(e.target.files[0], { images: false });
+    const pills = await api.query(analysis.image_id, "tất cả viên thuốc");
+    console.log(pills.match_numbers);
+  };
+<\/script>
+</script>
+
+<script>
+  const BASE = location.protocol.startsWith("http") ? location.origin : "http://127.0.0.1:8000";
+  const ex = (id) => {
+    const el = document.getElementById(id);
+    // a snippet can't contain a literal closing script tag, so it is stored as <\/script>
+    return el ? el.textContent.replace(/^\n/, "").replace(/\n$/, "").replaceAll("<\\/script>", "<" + "/script>")
+      .replaceAll("http://127.0.0.1:8000", BASE) : "";
+  };
+  document.getElementById("baseShown").textContent = BASE;
+
+  // ---- syntax highlighting (small, no dependencies). Each rule: [css class, regex without
+  // capturing groups]; at each position the earliest match wins, ties go to the first rule.
+  const RULES = {
+    bash: [
+      ["c", /(?<![^\s])#[^\n]*/],
+      ["s", /'[^']*'|"(?:\\.|[^"\\])*"/],
+      ["v", /\$\(|\$\{?\w+\}?/],
+      ["u", /https?:\/\/[^\s'"\\)]+/],
+      ["flag", /(?<![\w-])--?[a-zA-Z][\w-]*/],
+      ["cmd", /\b(?:curl|python3|node|docker)\b/],
+    ],
+    js: [
+      ["c", /\/\/[^\n]*|\/\*[\s\S]*?\*\//],
+      ["s", /`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/],
+      ["k", /\b(?:const|let|var|await|async|function|return|if|else|throw|new|try|catch|for|of|in|import|from|export|class|extends|typeof|instanceof)\b/],
+      ["l", /\b(?:true|false|null|undefined)\b/],
+      ["n", /\b\d[\d_]*(?:\.\d+)?\b/],
+      ["f", /\b[A-Za-z_$][\w$]*(?=\s*\()/],
+    ],
+    json: [
+      ["key", /"(?:\\.|[^"\\])*"(?=\s*:)/],
+      ["s", /"(?:\\.|[^"\\])*"/],
+      ["l", /\b(?:true|false|null)\b/],
+      ["n", /-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b/],
+    ],
+  };
+  const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  function tokens(code, lang) {
+    const rules = RULES[lang];
+    const re = new RegExp(rules.map(([, r]) => `(${r.source})`).join("|"), "g");
+    let html = "", last = 0;
+    for (const m of code.matchAll(re)) {
+      const k = m.slice(1).findIndex((g) => g !== undefined);
+      html += esc(code.slice(last, m.index)) + `<span class="tk-${rules[k][0]}">${esc(m[0])}</span>`;
+      last = m.index + m[0].length;
+    }
+    return html + esc(code.slice(last));
+  }
+  function highlight(code, lang) {
+    if (lang !== "html") return RULES[lang] ? tokens(code, lang) : esc(code);
+    // HTML: colour tags; JavaScript inside <script> blocks
+    let html = "", last = 0;
+    for (const m of code.matchAll(/(<script[^>]*>)([\s\S]*?)(<\/script>)|<\/?[a-zA-Z][^>]*>/g)) {
+      html += esc(code.slice(last, m.index));
+      html += m[1] ? `<span class="tk-tag">${esc(m[1])}</span>${tokens(m[2], "js")}<span class="tk-tag">${esc(m[3])}</span>`
+                   : `<span class="tk-tag">${esc(m[0])}</span>`;
+      last = m.index + m[0].length;
+    }
+    return html + esc(code.slice(last));
+  }
+  const LANG_OF_TAB = { "curl": "bash", "JavaScript": "js", "Node.js": "js", "Browser": "html" };
+
+  // code blocks with curl / JavaScript tabs
+  document.querySelectorAll(".code").forEach((box) => {
+    const spec = box.dataset.tabs || `${box.dataset.curl}:curl,${box.dataset.js}:JavaScript`;
+    const tabs = spec.split(",").map((t) => t.split(":")).map(([id, name]) => [name, ex(id)]);
+    const bar = document.createElement("div"); bar.className = "tabs";
+    const pre = document.createElement("pre");
+    const show = (i) => { pre.innerHTML = highlight(tabs[i][1], LANG_OF_TAB[tabs[i][0]]); [...bar.children].forEach((b, j) => b.classList.toggle("on", j === i)); };
+    tabs.forEach(([name], i) => {
+      const b = document.createElement("button"); b.textContent = name; b.onclick = () => show(i); bar.append(b);
+    });
+    const copy = document.createElement("button"); copy.className = "copy"; copy.textContent = "Copy";
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(pre.textContent); copy.textContent = "Copied"; }
+      catch { copy.textContent = "Select and copy"; }
+      setTimeout(() => (copy.textContent = "Copy"), 1200);
+    };
+    bar.append(copy);
+    box.append(bar, pre);
+    show(0);
+  });
+  document.querySelectorAll("pre[data-src]").forEach((p) => (p.innerHTML = highlight(ex(p.dataset.src), "json")));
+  document.querySelectorAll("pre.json:not([data-src]):not(#tryOut)").forEach((p) => (p.innerHTML = highlight(p.textContent, "json")));
+
+  // ---- try it
+  const $ = (id) => document.getElementById(id);
+  $("tryBase").value = BASE;
+  const out = $("tryOut"), status = $("tryStatus");
+  const base = () => $("tryBase").value.replace(/\/+$/, "");
+  async function call(label, path, init) {
+    status.className = ""; status.textContent = `${label}…`;
+    const t0 = performance.now();
+    try {
+      const res = await fetch(base() + path, init);
+      const text = await res.text();
+      let body; try { body = JSON.parse(text); } catch { body = text; }
+      const ms = Math.round(performance.now() - t0);
+      status.className = res.ok ? "" : "err";
+      status.textContent = `${label}: HTTP ${res.status} in ${ms} ms`;
+      out.innerHTML = typeof body === "string" ? esc(body) : highlight(JSON.stringify(shorten(body), null, 2), "json");
+      return res.ok ? body : null;
+    } catch (e) {
+      status.className = "err";
+      status.textContent = `${label}: ${e.message} (server running? other origin needs IMGSIM_CORS_ORIGINS)`;
+      return null;
+    }
+  }
+  // keep base64 images readable in the output box
+  const shorten = (v) => typeof v === "string" && v.startsWith("data:image/") ? v.slice(0, 40) + "…(base64 PNG)"
+    : Array.isArray(v) ? v.map(shorten)
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shorten(x)])) : v;
+  const json = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+  $("tryHealth").onclick = () => call("health", "/api/health");
+  $("tryFile").onchange = () => ($("tryAnalyze").disabled = !$("tryFile").files.length);
+  $("tryAnalyze").onclick = async () => {
+    const f = $("tryFile").files[0]; if (!f) return;
+    const form = new FormData();
+    form.append("file", f, f.name);
+    form.append("images", $("tryImages").checked ? "true" : "false");
+    $("tryAnalyze").disabled = true;
+    const r = await call("analyze", "/api/analyze", { method: "POST", body: form });
+    $("tryAnalyze").disabled = false;
+    if (r) $("tryId").value = r.image_id;
+  };
+  $("tryQuery").onclick = () => call("query", "/api/query", json({ image_id: $("tryId").value.trim(), text: $("tryText").value }));
+  $("tryClassify").onclick = () => call("classify", "/api/classify", json({ image_id: $("tryId").value.trim(), labels: $("tryLabels").value }));
+  $("tryDelete").onclick = () => call("delete", `/api/image/${encodeURIComponent($("tryId").value.trim())}`, { method: "DELETE" });
+</script>
+</body>
+</html>

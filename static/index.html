@@ -90,6 +90,9 @@
   .detwrap { position:relative; }
   #overlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
   .top { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .topr { display:flex; align-items:center; gap:14px; }
+  .apilink { color:var(--accent); text-decoration:none; font-size:13px; }
+  .apilink:hover { text-decoration:underline; }
   .langsw { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; flex:none; }
   .langsw button { background:#fff; color:var(--mute); border:0; border-radius:0; padding:5px 12px; font-size:12px; font-weight:600; }
   .langsw button.on { background:var(--accent); color:#fff; }
@@ -99,9 +102,10 @@
 <main>
   <div class="top">
     <h1 data-i18n="title">Image similarity</h1>
+    <div class="topr"><a class="apilink" href="/docs" data-i18n="apiDocs">API docs</a>
     <div class="langsw" role="group" aria-label="Language">
       <button type="button" data-lang="en">EN</button><button type="button" data-lang="vi">VI</button>
-    </div>
+    </div></div>
   </div>
   <p class="sub" data-i18n="sub"></p>
 
@@ -179,7 +183,7 @@ const I18N = {
     dropHint: "Drop an image here, click to choose, or paste (⌘V)",
     fileHint: (name, kb) => `${name} · ${kb} KB — click to change`,
     pasted: "pasted image",
-    analyze: "Analyze", remove: "Remove image", threshold: "Group threshold", find: "Find", classify: "Classify",
+    analyze: "Analyze", remove: "Remove image", apiDocs: "API docs", threshold: "Group threshold", find: "Find", classify: "Classify",
     qPlaceholder: 'Describe what to select, e.g. "green capsules", "the star or the plant", "everything except pills"',
     classifyHelp: "— sort objects into your own labels (comma-separated or one per line; <code>name: description</code> for a richer label)",
     labelsPlaceholder: "pill, star, plant, molecule\nnature: plant or flower or tree",
@@ -215,7 +219,7 @@ const I18N = {
     dropHint: "Kéo thả ảnh vào đây, bấm để chọn, hoặc dán (⌘V)",
     fileHint: (name, kb) => `${name} · ${kb} KB — bấm để đổi ảnh`,
     pasted: "ảnh đã dán",
-    analyze: "Phân tích", remove: "Xóa ảnh", threshold: "Ngưỡng gom nhóm", find: "Tìm", classify: "Phân loại",
+    analyze: "Phân tích", remove: "Xóa ảnh", apiDocs: "Tài liệu API", threshold: "Ngưỡng gom nhóm", find: "Tìm", classify: "Phân loại",
     qPlaceholder: 'Mô tả những gì cần chọn, ví dụ: "viên thuốc xanh lá", "ngôi sao hoặc cây non", "tất cả trừ viên thuốc"',
     classifyHelp: "— xếp vật thể vào các nhãn của bạn (cách nhau bằng dấu phẩy hoặc mỗi dòng một nhãn; <code>tên: mô tả</code> để mô tả kỹ hơn)",
     labelsPlaceholder: "viên thuốc, ngôi sao, cây, phân tử\nthiên nhiên: cây hoặc hoa",

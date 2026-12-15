@@ -23,20 +23,48 @@ translation model for Vietnamese. No data leaves the machine once the models are
 4. **Classify**: sorts the objects into labels you define, for example
    `pill, star, nature: plant or tree`. Objects that match no label are listed as unclassified.
 
-## Run with Docker
+## Run on a Mac with the Apple GPU
 
-The image contains the app and all models, so it runs offline on any machine with Docker
-(Linux, macOS or Windows; amd64 or arm64). No Python setup is needed.
+Docker cannot use Apple GPUs, so on a Mac run the app natively:
 
 ```bash
-docker build -t img-similarity .                 # takes a few minutes, downloads about 2 GB
-docker run --rm -p 8000:8000 img-similarity      # then open http://localhost:8000
+./run-mac.sh            # first run: sets up .venv and downloads the models (~2 GB), then starts
 ```
 
-- **Memory:** give Docker at least 4 GB. The default model alone takes about 1.7 GB.
-  On Docker Desktop, change this under Settings → Resources.
-- **Speed:** inside the container the model runs on the CPU. Docker can't use the Apple GPU,
-  so analysing an image takes several seconds. Text requests stay fast.
+Then open <http://127.0.0.1:8000>. The startup log should say
+`ready: … on mps (Apple GPU), float16`. Use `./run-mac.sh --setup` to only install, and
+`PORT=8080 ./run-mac.sh` to use another port. On an M1 Pro, analysing an image takes about 2.5 s.
+
+## Run with Docker (NVIDIA GPU, or CPU)
+
+The image contains the app and all models, so it runs offline on any machine with Docker
+(Linux or Windows, amd64 or arm64). No Python setup is needed. The same image uses an NVIDIA GPU
+when the container is given one, and falls back to the CPU when it isn't:
+
+```bash
+docker build -t img-similarity .                              # a few minutes; downloads ~5 GB
+
+docker run --rm --gpus all -p 8000:8000 img-similarity        # with an NVIDIA GPU
+docker run --rm -p 8000:8000 img-similarity                   # without: runs on the CPU
+```
+
+Then open <http://localhost:8000>. The startup log (`docker logs <container>`) says which is
+used: `ready: … on cuda (NVIDIA …), float16` or `ready: … on cpu (CPU), float32`.
+
+- **GPU requirements:** an NVIDIA driver that supports CUDA 13.2, and the
+  [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+  The image itself contains the CUDA libraries.
+- **CPU-only image:** this is about 2 GB smaller, for machines that will never have an NVIDIA GPU:
+
+  ```bash
+  docker build --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu -t img-similarity:cpu .
+  ```
+- **Memory on the CPU:** give the container at least 4 GB, because the default model takes
+  about 1.7 GB in full precision. With less, add `-e IMGSIM_DTYPE=bfloat16`. That halves the
+  model's memory and gives the same test results. It is only fast on CPUs with bfloat16
+  hardware (recent Intel Xeon, AMD EPYC, AWS Graviton 3 or later); elsewhere it can be 10×
+  slower, as on an Apple M1. On Docker Desktop, set memory under Settings → Resources.
+- **Docker on a Mac** runs on the CPU only. Use `./run-mac.sh` there to get the Apple GPU.
 - **Faster, smaller variant:** this uses CLIP ViT-B/32, which is less accurate
   (see [Settings](#settings)):
 
@@ -52,7 +80,7 @@ docker run --rm -p 8000:8000 img-similarity      # then open http://localhost:80
   docker load < img-similarity.tar.gz                           # on the other machine
   ```
 
-  An image built on a Mac with Apple Silicon is arm64. For a typical amd64 server, build with
+  An image built on a Mac with Apple Silicon is arm64. For a typical amd64 GPU server, build with
   `docker buildx build --platform linux/amd64 -t img-similarity --load .`
 
 ## Requirements
@@ -139,34 +167,46 @@ Example requests:
 
 ## HTTP API
 
-The page uses these endpoints, and other programs can call them too.
+Programs can use the same API as the page. **Full reference, with curl and JavaScript examples
+for every endpoint:**
 
-| Method and path | Input | Returns |
-|---|---|---|
-| `POST /api/analyze` | multipart: `file`, optional `threshold`, `query`, `lang` | objects, groups, similarity, `image_id` (and `query_result` when `query` is given) |
-| `POST /api/query` | JSON `{"image_id", "text", "lang"}` | matching objects, with `match_numbers` |
-| `POST /api/classify` | JSON `{"image_id", "labels", "lang"}` | label per object, with `class_numbers` and `unclassified_numbers` |
-| `DELETE /api/image/{image_id}` | | `{"removed": true\|false}` |
+- [`docs/API.md`](docs/API.md)
+- **`/docs` on a running server**, e.g. <http://127.0.0.1:8000/docs>. It includes a "Try it"
+  panel that calls the live server.
+- [`examples/imgsim-client.mjs`](examples/imgsim-client.mjs): a dependency-free JavaScript
+  client for browsers and Node.js 18+. Run `node examples/imgsim-client.mjs sample7.png "tất cả viên thuốc"`.
 
-`lang` is `auto`, `en` or `vi`. The server keeps the 16 most recent images in memory. After a
-restart, analyse the image again to get a new `image_id`. Uploads are limited to 20 MB.
+| Method and path | Purpose |
+|---|---|
+| `GET /api/health` | Readiness, model, device (`cuda`, `mps`, `cpu`) |
+| `POST /api/analyze` | Upload an image (multipart `file`): objects, groups, `image_id`. Add `images=false` in programs to skip the base64 PNGs. |
+| `POST /api/query` | `{"image_id", "text"}` → selected objects, with `match_numbers` |
+| `POST /api/classify` | `{"image_id", "labels"}` → label per object, with `class_numbers` |
+| `DELETE /api/image/{image_id}` | Forget an image |
 
 ```bash
-curl -F file=@sample1.png -F "query=green capsules" http://127.0.0.1:8000/api/analyze
+curl -s -F file=@sample7.png -F images=false -F "query=tất cả viên thuốc" http://127.0.0.1:8000/api/analyze
 ```
+
+Analyse each image once, then query it as often as needed. The server keeps the last 16 images
+in memory; on a `404`, analyse the image again. For browser JavaScript on another website, allow
+its origin with `IMGSIM_CORS_ORIGINS` (see [Settings](#settings)).
 
 ## Settings
 
 | Environment variable | Default | Purpose |
 |---|---|---|
 | `IMGSIM_MODEL` | `openai/clip-vit-large-patch14` | CLIP model. `openai/clip-vit-base-patch32` is about 6× faster but less accurate (download it first). |
-| `IMGSIM_DEVICE` | auto (`mps`, `cuda`, else `cpu`) | Where the model runs |
+| `IMGSIM_DEVICE` | auto: `cuda`, else `mps`, else `cpu` | Where the model runs |
+| `IMGSIM_DTYPE` | auto: `float16` on GPUs, `float32` on the CPU | Model precision: `float32`, `float16` or `bfloat16`. All give the same test results. |
 | `PORT` | `8000` | Web server port |
 | `HOST` | `127.0.0.1` (`0.0.0.0` in Docker) | Address the server listens on |
+| `IMGSIM_CORS_ORIGINS` | not set (CORS off) | Websites whose browser JavaScript may call the API, comma-separated (e.g. `https://app.example.com`), or `*` for any |
 | `HF_HUB_OFFLINE` | `1` (set by `app.py`) | Set to `0` to let the app download missing models |
 
-With the default model, analysing an image takes about 2.5 s on an Apple GPU. After that, each
-text request takes about 15 ms.
+With the default model, analysing an image takes about 2.5 s on an Apple M1 Pro GPU and about
+5.5 s on its CPU. After that, each text request takes about 15 ms. All rotations of all objects
+go through CLIP in one batch, which matters most on NVIDIA GPUs.
 
 ## Tests
 
@@ -187,7 +227,11 @@ Currently 71 of 79 cases pass. The failures are recorded limits of the CLIP mode
 | File | Role |
 |---|---|
 | `app.py` | Web server (Starlette + uvicorn) and HTTP API |
-| `Dockerfile` | Container image with the app and models |
+| `Dockerfile` | Container image with the app and models (NVIDIA GPU or CPU) |
+| `run-mac.sh` | Native macOS setup and start, using the Apple GPU |
+| `static/api.html` | API reference page, served at `/docs` |
+| `docs/API.md` | API reference (Markdown) |
+| `examples/imgsim-client.mjs` | JavaScript API client and demo |
 | `static/index.html` | The web page (HTML, CSS and JS, English and Vietnamese) |
 | `pipeline.py` | Cut → embed → group, used by the app and the CLI |
 | `segment.py` | Grid detection and object cut-outs (OpenCV) |

@@ -1,8 +1,12 @@
 """Web UI for the pipeline.
 
 Run:  .venv/bin/python app.py          then open http://127.0.0.1:8000
+Full API reference: docs/API.md, or /docs on the running server (static/api.html).
   GET  /             upload page (static/index.html)
-  POST /api/analyze  multipart: file=<image>, threshold=<float, optional>, query=<text, optional>
+  GET  /docs         API reference page (static/api.html)
+  GET  /api/health   readiness, model, device
+  POST /api/analyze  multipart: file=<image>, threshold=<float, optional>, query=<text, optional>,
+                     images=<true|false, optional: include base64 PNGs, default true>
                      -> pipeline JSON + image_id (+ query_result when query is given)
   POST /api/query    JSON {"image_id": ..., "text": ...} -> text-match result (CLIP text only, fast)
   DELETE /api/image/{image_id}  forget a cached image (the UI's "Remove image")
@@ -25,6 +29,7 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")  # model is cached locally; skip ne
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
@@ -38,6 +43,9 @@ MAX_BYTES = 20 * 1024 * 1024
 MAX_QUERY_CHARS = 300
 MAX_LABELS_CHARS = 2000
 CACHE_SIZE = 16
+API_VERSION = "1"
+# Browser JS on other origins may call the API only if listed here (comma-separated, or "*").
+CORS_ORIGINS = [o.strip() for o in os.environ.get("IMGSIM_CORS_ORIGINS", "").split(",") if o.strip()]
 state: dict = {}
 features: "OrderedDict[str, dict]" = OrderedDict()  # image_id -> embeddings/profiles/names
 
@@ -50,7 +58,7 @@ async def lifespan(_app):
     state["matcher"] = await run_in_threadpool(TextMatcher, embedder)
     # Vietnamese translation model: load in the background so startup isn't blocked
     asyncio.get_running_loop().run_in_executor(None, state["matcher"].translator.load)
-    print("ready")
+    print(f"ready: {embedder.describe()}", flush=True)
     yield
 
 
@@ -97,6 +105,29 @@ async def index(_request: Request):
     return FileResponse(STATIC / "index.html")
 
 
+async def docs(_request: Request):
+    return FileResponse(STATIC / "api.html")
+
+
+async def health(_request: Request):
+    e = state["embedder"]
+    return JSONResponse({
+        "status": "ready",
+        "api_version": API_VERSION,
+        "model": e.model_id,
+        "device": e.device,
+        "dtype": str(e.dtype).replace("torch.", ""),
+        "vietnamese_translation": state["matcher"].translator.available,
+        "cached_images": len(features),
+        "limits": {"max_upload_bytes": MAX_BYTES, "max_query_chars": MAX_QUERY_CHARS,
+                   "max_labels_chars": MAX_LABELS_CHARS, "cached_images_max": CACHE_SIZE},
+    })
+
+
+def is_false(value) -> bool:
+    return str(value).strip().lower() in ("0", "false", "no", "off")
+
+
 async def analyze(request: Request):
     form = await request.form()
     upload = form.get("file")
@@ -111,7 +142,8 @@ async def analyze(request: Request):
         return JSONResponse({"error": "threshold must be a number"}, status_code=400)
     text = str(form.get("query") or "").strip()[:MAX_QUERY_CHARS]
     try:
-        result, _, feats = await run_in_threadpool(pipeline.run, data, state["embedder"], threshold)
+        result, _, feats = await run_in_threadpool(
+            pipeline.run, data, state["embedder"], threshold, not is_false(form.get("images", "true")))
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
 
@@ -154,6 +186,8 @@ async def classify(request: Request):
 app = Starlette(
     routes=[
         Route("/", index),
+        Route("/docs", docs),
+        Route("/api/health", health),
         Route("/api/analyze", analyze, methods=["POST"]),
         Route("/api/query", query, methods=["POST"]),
         Route("/api/classify", classify, methods=["POST"]),
@@ -161,6 +195,10 @@ app = Starlette(
     ],
     lifespan=lifespan,
 )
+if CORS_ORIGINS:
+    # wraps the whole app so error responses also carry CORS headers
+    app = CORSMiddleware(app, allow_origins=CORS_ORIGINS, allow_methods=["GET", "POST", "DELETE"],
+                         allow_headers=["Content-Type"])
 
 if __name__ == "__main__":
     # HOST=0.0.0.0 to accept connections from other machines (set in the Docker image)
