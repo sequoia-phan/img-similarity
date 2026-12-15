@@ -186,10 +186,17 @@ for every endpoint:**
 | `DELETE /api/image/{image_id}` | Forget an image |
 
 ```bash
-curl -s -F file=@sample7.png -F images=false -F "query=tất cả viên thuốc" http://127.0.0.1:8000/api/analyze
+curl -s -F file=@sample7.png -F "query=tất cả viên thuốc" http://127.0.0.1:8000/api/find
 ```
 
-Analyse each image once, then query it as often as needed. The server keeps the last 16 images
+To find objects, `/api/find` is all you need: send an image and a request, and read `objects`
+in the response. `answer` gives the total and the position numbers, e.g.
+`{"total": 2, "numbers": ["4", "8"]}`. Each entry in `objects` has `box` (`[x, y, width, height]` in image pixels), `center`,
+`tile_box` (the whole grid cell) and `number`. `count` is 0 when nothing matches. The
+[quick start](docs/API.md#quick-start-find-objects-in-one-call) has Node.js code and a complete
+web page that draws the boxes.
+
+For groups, labels or all objects, use `/api/analyze`: analyse each image once, then query it as often as needed. The server keeps the last 16 images
 in memory; on a `404`, analyse the image again. For browser JavaScript on another website, allow
 its origin with `IMGSIM_CORS_ORIGINS` (see [Settings](#settings)).
 

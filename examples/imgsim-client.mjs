@@ -43,7 +43,7 @@ export class ImgSimClient {
 
   /**
    * POST /api/find: image + text request in, positions of the matching objects out.
-   * Returns { count, objects: [{ number, position, box: [x, y, w, h], center: [x, y], ... }], ... }
+   * Returns { answer: { total, numbers }, objects: [{ number, position, box: [x, y, w, h], center: [x, y], ... }], ... }
    */
   find(image, query, { filename = "image.png", lang = "auto" } = {}) {
     const form = new FormData();

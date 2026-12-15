@@ -80,7 +80,8 @@
   <div class="brand">img-similarity API</div>
   <div class="ver">version 1 · <a href="/">open the app</a></div>
   <a href="#overview">Overview</a>
-  <a href="#flow">Typical flow</a>
+  <a href="#quickstart">Quick start: find</a>
+  <a href="#flow">Step by step</a>
   <div class="h">Endpoints</div>
   <a href="#health"><code>GET</code> /api/health</a>
   <a href="#find"><code>POST</code> /api/find</a>
@@ -121,8 +122,40 @@
   <tr><td><span class="method DELETE">DELETE</span></td><td><code>/api/image/{image_id}</code></td><td>Forget an analysed image</td><td>instant</td></tr>
 </table>
 
-<h2 id="flow">Typical flow</h2>
-<p><b>Only need positions for one request?</b> Call <a href="#find"><code>POST /api/find</code></a> with the image and the text. The steps below are for when you also need groups, labels or all objects.</p>
+<h2 id="quickstart">Quick start: find objects in one call</h2>
+<p>Give <code>POST /api/find</code> an image and a request in plain words, in English or Vietnamese. It returns the pixel positions of the objects that match. One call does everything: nothing to set up first, no <code>image_id</code> to keep.</p>
+<div class="code" data-tabs="quick-curl:curl,quick-node:Node.js,quick-page:Browser"></div>
+<p>The <b>Browser</b> tab is a complete web page for your users: it draws the boxes on their image.</p>
+<h3>Which value to use</h3>
+<table>
+  <tr><th>You want to</th><th>Use, from each entry in <code>objects</code></th></tr>
+  <tr><td>Tell the user how many match, and which</td><td><code>answer.total</code> and <code>answer.numbers</code> (top level of the response)</td></tr>
+  <tr><td>Show where each object is</td><td><code>box</code>: <code>[x, y, width, height]</code></td></tr>
+  <tr><td>Select or click a whole grid cell</td><td>The middle of <code>tile_box</code>: <code>x + width / 2</code>, <code>y + height / 2</code></td></tr>
+  <tr><td>Click or mark the object itself</td><td><code>center</code></td></tr>
+  <tr><td>Tell the user which one</td><td><code>number</code> (<code>"3"</code>) or <code>position</code> (<code>"row 1, col 3"</code>)</td></tr>
+</table>
+<h3>Good to know</h3>
+<ul>
+  <li><b>Pixels:</b> coordinates refer to the uploaded image, with <code>[0, 0]</code> at the top left. If you show the image at another size, multiply them by <code>shown width / size[0]</code>.</li>
+  <li><b>Clicking:</b> prefer the middle of <code>tile_box</code> when any point in the cell will do. If a faint decoy sits next to an object, <code>box</code> can include both, and <code>center</code> then falls slightly off the object.</li>
+  <li><b>Nothing found:</b> <code>count</code> is <code>0</code> and the status is still <code>200</code>. <code>closest</code> may hold up to 3 candidates to suggest; don't treat them as matches.</li>
+  <li><b>Errors:</b> <code>400</code> with <code>no file uploaded</code>, <code>empty query</code> or <code>could not decode image</code>, and <code>413</code> above 20 MB. The message is in <code>error</code>.</li>
+  <li><b>Timeout:</b> allow a few minutes if the server runs on a slow CPU. Only the first request for an image is slow.</li>
+  <li><b>What users can type:</b> objects, colours, "or", "except" and point counts, such as <code>green capsules</code> or <code>ngôi sao 4 cánh</code>. See <a href="#text">Text requests</a>.</li>
+</ul>
+<p>All fields are listed under <a href="#find"><code>POST /api/find</code></a>.</p>
+<h3>When to use the other endpoints</h3>
+<table>
+  <tr><th>You need</th><th>Call</th></tr>
+  <tr><td>Positions of the objects that match a request</td><td><code>find</code></td></tr>
+  <tr><td>All objects, groups of similar objects, or cut-out images</td><td><code>analyze</code></td></tr>
+  <tr><td>Every object sorted into your labels</td><td><code>analyze</code>, then <code>classify</code></td></tr>
+  <tr><td>More requests without uploading the image again</td><td><code>analyze</code> or <code>find</code> once, then <code>query</code> with its <code>image_id</code></td></tr>
+</table>
+
+<h2 id="flow">Step by step: analyze, then query</h2>
+<p>Use this flow when you also need groups, labels or all objects. For positions only, the <a href="#quickstart">quick start</a> is simpler.</p>
 <ol>
   <li><code>POST /api/analyze</code> with the image, once per image. Keep the returned <code>image_id</code>.</li>
   <li><code>POST /api/query</code> or <code>/api/classify</code> with that <code>image_id</code>, as often as needed. These are fast.</li>
@@ -161,13 +194,14 @@
 <pre class="json" data-src="find-res"></pre>
 <table>
   <tr><th style="width:170px">Field</th><th>Meaning</th></tr>
-  <tr><td><code>objects[]</code></td><td><b>The answer:</b> one entry per matching object, in reading order</td></tr>
+  <tr><td><code>answer</code></td><td>The short answer: <code>total</code> is how many objects match, <code>numbers</code> are their position numbers. With no match: <code>{"total": 0, "numbers": []}</code></td></tr>
+  <tr><td><code>objects[]</code></td><td><b>The positions:</b> one entry per matching object, in reading order</td></tr>
   <tr><td><code>objects[].box</code></td><td>Bounding box <code>[x, y, width, height]</code> in the uploaded image's pixels, from the top-left corner</td></tr>
-  <tr><td><code>objects[].center</code></td><td>Middle of <code>box</code>, <code>[x, y]</code>: the point to click or mark</td></tr>
+  <tr><td><code>objects[].center</code></td><td>Middle of <code>box</code>, <code>[x, y]</code>. To click a grid cell, the middle of <code>tile_box</code> is safer (see the <a href="#quickstart">quick start</a>)</td></tr>
   <tr><td><code>objects[].tile_box</code></td><td>Box of the whole grid tile the object is in, same format as <code>box</code></td></tr>
   <tr><td><code>objects[].number</code></td><td>Position number: <code>"3"</code> = tile 3, <code>"5b"</code> = a second object in tile 5</td></tr>
   <tr><td><code>objects[].position</code></td><td>The tile as text, 1-based. <code>tile</code> is the same as <code>[row, col]</code>, 0-based.</td></tr>
-  <tr><td><code>count</code></td><td>Number of entries in <code>objects</code>. <code>0</code> is a normal <code>200</code> answer: nothing fits the request.</td></tr>
+  <tr><td><code>count</code></td><td>Same as <code>answer.total</code>. <code>0</code> is a normal <code>200</code> answer: nothing fits the request.</td></tr>
   <tr><td><code>closest</code></td><td>Only when nothing matched: up to 3 likely candidates in the same format, for a "did you mean" hint. They are <b>not</b> matches.</td></tr>
   <tr><td><code>size / grid</code></td><td>Image <code>[width, height]</code> in pixels / tiles found as <code>[rows, columns]</code></td></tr>
   <tr><td><code>parsed</code></td><td>How the request was understood</td></tr>
@@ -321,14 +355,15 @@
 
 <h2 id="notes">Integration notes</h2>
 <ul>
+  <li><b>Positions for one request:</b> use <code>find</code>. The notes on <code>image_id</code> and 404 below don't apply to it.</li>
   <li><b>Analyse once, query many times.</b> <code>analyze</code> is the expensive call; <code>query</code> and <code>classify</code> reuse its results.</li>
   <li><b>Handle 404 by re-analysing.</b> The cache is in memory, holds 16 images and is cleared on restart. Keep the original file to recover.</li>
-  <li><b>Set long timeouts for <code>analyze</code>:</b> up to a few minutes on slow CPUs; about 30 s for the rest. <code>/api/health</code> shows whether a GPU is used.</li>
-  <li><b>Requests run concurrently</b> but share one model: several <code>analyze</code> calls at once take proportionally longer. Queue them on your side if latency matters.</li>
+  <li><b>Set long timeouts for <code>find</code> and <code>analyze</code>:</b> up to a few minutes on slow CPUs; about 30 s for the rest. <code>/api/health</code> shows whether a GPU is used.</li>
+  <li><b>Requests run concurrently</b> but share one model: several <code>find</code> or <code>analyze</code> calls at once take proportionally longer. Queue them on your side if latency matters.</li>
   <li><b>Browser JavaScript on another website</b> is blocked by CORS unless the server allows that origin. Start it with
     <code>IMGSIM_CORS_ORIGINS=https://your-app.example.com</code> (comma-separated, or <code>*</code>); with Docker, <code>docker run -e IMGSIM_CORS_ORIGINS=… …</code>. Server-side callers (Node, Python, curl) don't need this.</li>
   <li><b>No authentication.</b> The server listens on <code>127.0.0.1</code> by default; the Docker image listens on all interfaces. Put a reverse proxy or API gateway in front for TLS and authentication before exposing it beyond a trusted network.</li>
-  <li><b>Coordinates</b> (<code>box</code>) are in the uploaded image's pixels. Scale them if you display the image resized.</li>
+  <li><b>Coordinates</b> (<code>box</code>, <code>center</code>, <code>tile_box</code>) are in the uploaded image's pixels. Scale them if you display the image resized.</li>
   <li><b>Versioning:</b> <code>api_version</code> in <code>/api/health</code>. Fields may be added later; existing fields keep their meaning.</li>
 </ul>
 
@@ -354,6 +389,79 @@ round things: ball or ring</textarea>
 
 <!-- ======================================================================= snippets
      Plain text, rendered with textContent: what you see is exactly what is here. -->
+<script type="text/plain" id="quick-curl">
+# image + request in, positions out
+curl -s http://127.0.0.1:8000/api/find \
+  -F file=@sample7.png \
+  -F "query=tất cả viên thuốc"
+
+# another request for the same image: send the file again (fast, the server remembers it)
+curl -s http://127.0.0.1:8000/api/find -F file=@sample7.png -F "query=plant"
+</script>
+<script type="text/plain" id="quick-node">
+// Node.js 18+, save as find.mjs, then: node find.mjs sample7.png "tất cả viên thuốc"
+import { openAsBlob } from "node:fs";
+
+const [path, query] = process.argv.slice(2);
+const form = new FormData();
+form.append("file", await openAsBlob(path), "image.png");
+form.append("query", query);
+
+const res = await fetch("http://127.0.0.1:8000/api/find", { method: "POST", body: form });
+const found = await res.json();
+if (!res.ok) throw new Error(found.error);
+
+if (found.count === 0) {
+  console.log("nothing matched; closest:", found.closest.map((o) => o.number));
+}
+for (const o of found.objects) {
+  console.log(`#${o.number}`, "box", o.box, "center", o.center);   // #3 box [503, 53, 145, 141] …
+}
+</script>
+<script type="text/plain" id="quick-page">
+<!-- The user picks an image, types a request, and sees boxes around the matches. -->
+<form id="finder">
+  <input type="file" name="file" accept="image/*" required>
+  <input type="text" name="query" placeholder="tất cả viên thuốc" required>
+  <button>Find</button>
+</form>
+<p id="message"></p>
+<canvas id="view" style="max-width:100%"></canvas>
+
+<script type="module">
+  const API = "http://127.0.0.1:8000";   // page on another origin? set IMGSIM_CORS_ORIGINS
+  const form = document.getElementById("finder");
+  const message = document.getElementById("message");
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const data = new FormData(form);     // the fields are already named "file" and "query"
+    message.textContent = "Searching…";
+    try {
+      const res = await fetch(`${API}/api/find`, { method: "POST", body: data });
+      const found = await res.json();
+      if (!res.ok) throw new Error(found.error);
+
+      // draw at the image's own size, so boxes need no scaling; CSS shrinks the canvas
+      const bitmap = await createImageBitmap(data.get("file"));
+      const canvas = document.getElementById("view");
+      [canvas.width, canvas.height] = found.size;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0);
+      ctx.strokeStyle = "red";
+      ctx.lineWidth = 4;
+      for (const o of found.objects) ctx.strokeRect(...o.box);
+
+      message.textContent = found.count
+        ? `Found ${found.count}: #${found.objects.map((o) => o.number).join(", #")}`
+        : "Nothing matched. Try other words.";
+    } catch (err) {
+      message.textContent = `Error: ${err.message}`;
+    }
+  };
+<\/script>
+</script>
+
 <script type="text/plain" id="flow-curl">
 # 1. analyse once (images=false: skip base64 PNGs in the response)
 curl -s -F file=@sample7.png -F images=false http://127.0.0.1:8000/api/analyze > analysis.json
@@ -429,6 +537,7 @@ for (const o of found.objects) {
 </script>
 <script type="text/plain" id="find-res">
 {
+  "answer": {"total": 1, "numbers": ["3"]},
   "image_id": "ce9b9f37a3b59d3a",
   "query": "tất cả viên thuốc",
   "parsed": {"include": ["pill ← tất cả viên thuốc"], "exclude": [], "lang": "vi"},
@@ -599,6 +708,10 @@ import { ImgSimClient, ImgSimError } from "./examples/imgsim-client.mjs";
 const api = new ImgSimClient("http://127.0.0.1:8000");
 const file = await openAsBlob("sample7.png", { type: "image/png" });
 
+const found = await api.find(file, "tất cả viên thuốc");   // one call: positions
+console.log(found.objects.map((o) => o.box));            // [[503, 53, 145, 141]]
+
+// or step by step
 const analysis = await api.analyze(file, { filename: "sample7.png", images: false });
 const pills = await api.query(analysis.image_id, "tất cả viên thuốc");
 console.log(pills.match_numbers);                       // ["3"]

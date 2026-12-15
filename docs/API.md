@@ -7,7 +7,8 @@ The API cuts a grid image into objects, groups the objects that look alike, and 
 objects from text requests in English or Vietnamese.
 
 - [Overview](#overview)
-- [Typical flow](#typical-flow)
+- [Quick start: find objects in one call](#quick-start-find-objects-in-one-call)
+- [Step by step: analyze, then query](#step-by-step-analyze-then-query)
 - [Endpoints](#endpoints): [health](#get-apihealth) · [find](#post-apifind) · [analyze](#post-apianalyze) ·
   [query](#post-apiquery) · [classify](#post-apiclassify) · [delete](#delete-apiimageimage_id)
 - [Objects, numbers and positions](#objects-numbers-and-positions)
@@ -35,10 +36,121 @@ objects from text requests in English or Vietnamese.
 | `POST` | `/api/classify` | Sort all objects into labels | ~15 ms per label |
 | `DELETE` | `/api/image/{image_id}` | Forget an analysed image | instant |
 
-## Typical flow
+## Quick start: find objects in one call
 
-**Only need positions for one request?** Call [`POST /api/find`](#post-apifind) with the image and
-the text. The steps below are for when you also need groups, labels or all objects.
+Give `POST /api/find` an image and a request in plain words, in English or Vietnamese. It returns the pixel positions of the objects that match. One call does everything: nothing to set up first, no `image_id` to keep.
+
+```bash
+# image + request in, positions out
+curl -s http://127.0.0.1:8000/api/find \
+  -F file=@sample7.png \
+  -F "query=tất cả viên thuốc"
+
+# another request for the same image: send the file again (fast, the server remembers it)
+curl -s http://127.0.0.1:8000/api/find -F file=@sample7.png -F "query=plant"
+```
+
+```js
+// Node.js 18+, save as find.mjs, then: node find.mjs sample7.png "tất cả viên thuốc"
+import { openAsBlob } from "node:fs";
+
+const [path, query] = process.argv.slice(2);
+const form = new FormData();
+form.append("file", await openAsBlob(path), "image.png");
+form.append("query", query);
+
+const res = await fetch("http://127.0.0.1:8000/api/find", { method: "POST", body: form });
+const found = await res.json();
+if (!res.ok) throw new Error(found.error);
+
+if (found.count === 0) {
+  console.log("nothing matched; closest:", found.closest.map((o) => o.number));
+}
+for (const o of found.objects) {
+  console.log(`#${o.number}`, "box", o.box, "center", o.center);   // #3 box [503, 53, 145, 141] …
+}
+```
+
+A complete web page for your users, which draws the boxes on their image:
+
+```html
+<!-- The user picks an image, types a request, and sees boxes around the matches. -->
+<form id="finder">
+  <input type="file" name="file" accept="image/*" required>
+  <input type="text" name="query" placeholder="tất cả viên thuốc" required>
+  <button>Find</button>
+</form>
+<p id="message"></p>
+<canvas id="view" style="max-width:100%"></canvas>
+
+<script type="module">
+  const API = "http://127.0.0.1:8000";   // page on another origin? set IMGSIM_CORS_ORIGINS
+  const form = document.getElementById("finder");
+  const message = document.getElementById("message");
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const data = new FormData(form);     // the fields are already named "file" and "query"
+    message.textContent = "Searching…";
+    try {
+      const res = await fetch(`${API}/api/find`, { method: "POST", body: data });
+      const found = await res.json();
+      if (!res.ok) throw new Error(found.error);
+
+      // draw at the image's own size, so boxes need no scaling; CSS shrinks the canvas
+      const bitmap = await createImageBitmap(data.get("file"));
+      const canvas = document.getElementById("view");
+      [canvas.width, canvas.height] = found.size;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0);
+      ctx.strokeStyle = "red";
+      ctx.lineWidth = 4;
+      for (const o of found.objects) ctx.strokeRect(...o.box);
+
+      message.textContent = found.count
+        ? `Found ${found.count}: #${found.objects.map((o) => o.number).join(", #")}`
+        : "Nothing matched. Try other words.";
+    } catch (err) {
+      message.textContent = `Error: ${err.message}`;
+    }
+  };
+</script>
+```
+
+**Which value to use:**
+
+| You want to | Use, from each entry in `objects` |
+|---|---|
+| Tell the user how many match, and which | `answer.total` and `answer.numbers` (top level of the response) |
+| Show where each object is | `box`: `[x, y, width, height]` |
+| Select or click a whole grid cell | The middle of `tile_box`: `x + width / 2`, `y + height / 2` |
+| Click or mark the object itself | `center` |
+| Tell the user which one | `number` (`"3"`) or `position` (`"row 1, col 3"`) |
+
+**Good to know:**
+
+- **Pixels:** coordinates refer to the uploaded image, with `[0, 0]` at the top left. If you show the image at another size, multiply them by `shown width / size[0]`.
+- **Clicking:** prefer the middle of `tile_box` when any point in the cell will do. If a faint decoy sits next to an object, `box` can include both, and `center` then falls slightly off the object.
+- **Nothing found:** `count` is `0` and the status is still `200`. `closest` may hold up to 3 candidates to suggest; don't treat them as matches.
+- **Errors:** `400` with `no file uploaded`, `empty query` or `could not decode image`, and `413` above 20 MB. The message is in `error`.
+- **Timeout:** allow a few minutes if the server runs on a slow CPU. Only the first request for an image is slow.
+- **What users can type:** objects, colours, "or", "except" and point counts, such as `green capsules` or `ngôi sao 4 cánh`. See [Text requests](#text-requests).
+
+All fields are listed under [`POST /api/find`](#post-apifind).
+
+**When to use the other endpoints:**
+
+| You need | Call |
+|---|---|
+| Positions of the objects that match a request | `find` |
+| All objects, groups of similar objects, or cut-out images | `analyze` |
+| Every object sorted into your labels | `analyze`, then `classify` |
+| More requests without uploading the image again | `analyze` or `find` once, then `query` with its `image_id` |
+
+## Step by step: analyze, then query
+
+Use this flow when you also need groups, labels or all objects. For positions only, the
+[quick start](#quick-start-find-objects-in-one-call) is simpler.
 
 1. `POST /api/analyze` with the image, once per image. Keep the returned `image_id`.
 2. `POST /api/query` or `POST /api/classify` with that `image_id`, as often as needed. These only
@@ -157,6 +269,7 @@ for (const o of found.objects) {
 
 ```json
 {
+  "answer": {"total": 1, "numbers": ["3"]},
   "image_id": "ce9b9f37a3b59d3a",
   "query": "tất cả viên thuốc",
   "parsed": {"include": ["pill ← tất cả viên thuốc"], "exclude": [], "lang": "vi"},
@@ -180,13 +293,14 @@ for (const o of found.objects) {
 
 | Field | Meaning |
 |---|---|
-| `objects[]` | **The answer:** one entry per matching object, in reading order |
+| `answer` | The short answer: `total` is how many objects match, `numbers` are their position numbers. With no match: `{"total": 0, "numbers": []}` |
+| `objects[]` | **The positions:** one entry per matching object, in reading order |
 | `objects[].box` | Bounding box `[x, y, width, height]` in the uploaded image's pixels, from the top-left corner |
-| `objects[].center` | Middle of `box`, `[x, y]`: the point to click or mark |
+| `objects[].center` | Middle of `box`, `[x, y]`. To click a grid cell, the middle of `tile_box` is safer (see the [quick start](#quick-start-find-objects-in-one-call)) |
 | `objects[].tile_box` | Box of the whole grid tile the object is in, same format as `box` |
 | `objects[].number` | Position number: `"3"` = tile 3, `"5b"` = a second object in tile 5 |
 | `objects[].position` | The tile as text, 1-based. `tile` is the same as `[row, col]`, 0-based. |
-| `count` | Number of entries in `objects`. `0` is a normal `200` answer: nothing fits the request. |
+| `count` | Same as `answer.total`. `0` is a normal `200` answer: nothing fits the request. |
 | `closest` | Only when nothing matched: up to 3 likely candidates in the same format, for a "did you mean" hint. They are **not** matches. |
 | `size / grid` | Image `[width, height]` in pixels / tiles found as `[rows, columns]` |
 | `parsed` | How the request was understood |
@@ -478,7 +592,10 @@ import { ImgSimClient, ImgSimError } from "./imgsim-client.mjs";
 const api = new ImgSimClient("http://127.0.0.1:8000");
 
 // Browser: file from <input type="file">.  Node: const file = await fs.openAsBlob("sample7.png")
-const analysis = await api.analyze(file, { images: false });
+const found = await api.find(file, "tất cả viên thuốc");      // one call: positions
+console.log(found.objects.map((o) => o.box));
+
+const analysis = await api.analyze(file, { images: false });  // step by step
 const pills = await api.query(analysis.image_id, "tất cả viên thuốc");
 const classes = await api.classify(analysis.image_id, "pill, plant\nround things: ball or ring");
 await api.forget(analysis.image_id);
@@ -488,13 +605,14 @@ Try it from the project folder: `node examples/imgsim-client.mjs sample7.png "t�
 
 ## Integration notes
 
+- **Positions for one request:** use `find`. The notes on `image_id` and `404` below don't apply to it.
 - **Analyse once, query many times.** `analyze` is the expensive call; `query` and `classify`
   reuse its results. Keep the `image_id` alongside your own record of the image.
 - **Handle `404` by re-analysing.** The cache is in memory, holds 16 images and is cleared on
   restart. Keep the original file, or re-fetch it, to recover.
-- **Set long timeouts for `analyze`:** up to a few minutes on slow CPUs. Use about 30 s for the
+- **Set long timeouts for `find` and `analyze`:** up to a few minutes on slow CPUs. Use about 30 s for the
   rest. `GET /api/health` shows whether a GPU is used (`device`).
-- **Requests run concurrently,** but they share one model. Several `analyze` calls at once take
+- **Requests run concurrently,** but they share one model. Several `find` or `analyze` calls at once take
   proportionally longer; queue them on your side if latency matters.
 - **Browser JavaScript on another website** (a different origin) is blocked by CORS unless
   the server allows it. Start the server with
@@ -504,7 +622,7 @@ Try it from the project folder: `node examples/imgsim-client.mjs sample7.png "t�
 - **No authentication.** The server listens on `127.0.0.1` by default; the Docker image
   listens on all interfaces. To expose it beyond a trusted network, put it behind a reverse
   proxy or API gateway that handles TLS and authentication.
-- **Coordinates** (`box`) are in the uploaded image's pixels. If you display a resized image,
+- **Coordinates** (`box`, `center`, `tile_box`) are in the uploaded image's pixels. If you display a resized image,
   scale the boxes by the same factor.
 - **The response shape** is versioned by `api_version` in `/api/health`. Fields may be added in
   later versions; existing fields keep their meaning.

@@ -188,6 +188,7 @@ async def find(request: Request):
     layout = feats["layout"]
     by_name = {o["name"]: o for o in layout["objects"]}
     return JSONResponse({
+        "answer": {"total": len(r["matches"]), "numbers": [by_name[n]["number"] for n in r["matches"]]},
         "image_id": image_id,
         "query": text,
         "parsed": r["parsed"],
